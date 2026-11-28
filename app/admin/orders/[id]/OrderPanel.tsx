@@ -12,6 +12,7 @@ import {
   updateOrderCourier,
   saveBooking,
 } from "../actions";
+import { OrderActivity } from "./OrderActivity";
 
 export interface PanelItem {
   id: string;
@@ -425,6 +426,8 @@ export function OrderPanel({ order, cbConfigured, embedded, onClose }: { order: 
 
         </div>
       </div>
+
+      <OrderActivity orderId={order.id} />
 
       {/* Delete confirm */}
       {delOpen && (

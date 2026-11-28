@@ -1,12 +1,12 @@
 "use server";
 
 import { getServerSupabase } from "@/lib/supabase/server";
-import { requireAdmin } from "@/lib/admin-auth";
+import { requireAdmin, requireStaff } from "@/lib/admin-auth";
 import { revalidatePath } from "next/cache";
 
 /** Manually mark a lead as recovered/converted (e.g. after a phone follow-up). */
 export async function markAbandonedConverted(id: string) {
-  await requireAdmin();
+  await requireStaff();
   const supabase = getServerSupabase();
   const { error } = await supabase.from("abandoned_carts").update({ status: "converted" }).eq("id", id);
   if (error) return { ok: false, error: error.message };
@@ -16,7 +16,7 @@ export async function markAbandonedConverted(id: string) {
 
 /** Move a lead back to abandoned. */
 export async function markAbandonedOpen(id: string) {
-  await requireAdmin();
+  await requireStaff();
   const supabase = getServerSupabase();
   const { error } = await supabase.from("abandoned_carts").update({ status: "abandoned" }).eq("id", id);
   if (error) return { ok: false, error: error.message };

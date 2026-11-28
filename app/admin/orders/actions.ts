@@ -1,7 +1,9 @@
 "use server";
 
 import { getServerSupabase } from "@/lib/supabase/server";
-import { requireAdmin } from "@/lib/admin-auth";
+import { requireAdmin, requireStaff } from "@/lib/admin-auth";
+import { logOrderActivity, changedFields } from "@/lib/order-activity";
+import { sendAdminPush } from "@/lib/push";
 import { getSmsTemplates, getCarryBeeSettings } from "@/lib/settings";
 import { sendSmsAsync, queueSms } from "@/lib/sms";
 import { fillTemplate, withTrackLink, STATUS_SMS_MAP } from "@/lib/sms/templates";
@@ -25,10 +27,12 @@ const STATUSES = [
 ];
 
 export async function updateOrderStatus(orderId: string, status: string) {
-  await requireAdmin();
+  const me = await requireStaff();
+  const { data: before } = await getServerSupabase().from("orders").select("status").eq("id", orderId).maybeSingle();
   // Confirming with CarryBee auto-send on: the order is confirmed only after CarryBee
   // returns a consignment id (see lib/order-courier.ts).
   const r = await setOrderStatus(orderId, status);
+  if ((r as any)?.ok !== false) await logOrderActivity(me, orderId, "status", { from: (before as any)?.status ?? null, to: status });
   revalidatePath("/admin/orders");
   revalidatePath(`/admin/orders/${orderId}`);
   revalidatePath("/admin/print-station");
@@ -42,7 +46,7 @@ export async function updateOrderStatus(orderId: string, status: string) {
  * been added yet, returns needsMigration so the UI can prompt the owner.
  */
 export async function logCallAttempt(orderId: string) {
-  await requireAdmin();
+  const me = await requireStaff();
   const supabase = getServerSupabase();
   const { data, error } = await supabase.from("orders").select("call_attempts").eq("id", orderId).single();
   if (error) {
@@ -54,6 +58,7 @@ export async function logCallAttempt(orderId: string) {
   const next = Number((data as any)?.call_attempts ?? 0) + 1;
   const upd = await supabase.from("orders").update({ call_attempts: next }).eq("id", orderId);
   if (upd.error) return { ok: false, error: upd.error.message };
+  await logOrderActivity(me, orderId, "call", { count: next });
   revalidatePath("/admin/orders");
   revalidatePath(`/admin/orders/${orderId}`);
   revalidatePath("/admin");
@@ -62,13 +67,14 @@ export async function logCallAttempt(orderId: string) {
 
 /** Reset an order's call-attempt counter back to 0 (e.g. after reaching the customer). */
 export async function resetCallAttempts(orderId: string) {
-  await requireAdmin();
+  const me = await requireStaff();
   const supabase = getServerSupabase();
   const { error } = await supabase.from("orders").update({ call_attempts: 0 }).eq("id", orderId);
   if (error) {
     if ((error as any).code === "42703") return { ok: false, needsMigration: true, error: "call_attempts কলাম নেই।" };
     return { ok: false, error: error.message };
   }
+  await logOrderActivity(me, orderId, "call_reset");
   revalidatePath("/admin/orders");
   revalidatePath(`/admin/orders/${orderId}`);
   return { ok: true };
@@ -224,21 +230,23 @@ export async function updateOrderCourier(
   courier: string,
   trackingId: string
 ) {
-  await requireAdmin();
+  const me = await requireStaff();
   const supabase = getServerSupabase();
   const { error } = await supabase
     .from("orders")
     .update({ courier: courier.trim() || null, tracking_id: trackingId.trim() || null })
     .eq("id", orderId);
   if (error) return { ok: false, error: error.message };
+  await logOrderActivity(me, orderId, "courier", { courier: courier.trim() || null, tracking: trackingId.trim() || null });
   revalidatePath(`/admin/orders/${orderId}`);
   return { ok: true };
 }
 
 /** Send an order to CarryBee courier — creates a consignment and stores it on the order. */
 export async function sendToCarryBee(orderId: string) {
-  await requireAdmin();
+  const me = await requireStaff();
   const res = await pushOrderToCarryBee(orderId);
+  await logOrderActivity(me, orderId, "carrybee", { ok: (res as any)?.ok !== false, consignment: (res as any)?.consignmentId ?? null, error: (res as any)?.error ?? null });
   revalidatePath(`/admin/orders/${orderId}`);
   revalidatePath("/admin/orders");
   return res;
@@ -260,7 +268,7 @@ interface CarryBeeForm {
 }
 
 export async function sendToCarryBeeCustom(orderId: string, form: CarryBeeForm) {
-  await requireAdmin();
+  const me = await requireStaff();
   if (!(await carrybeeConfigured())) return { ok: false, error: "CarryBee কনফিগার করা হয়নি।" };
   const supabase = getServerSupabase();
   const { data: order } = await supabase
@@ -291,6 +299,7 @@ export async function sendToCarryBeeCustom(orderId: string, form: CarryBeeForm) 
   if (!res.ok) return { ok: false, error: res.error ?? "ব্যর্থ।" };
 
   await supabase.from("orders").update({ courier: "CarryBee", tracking_id: res.consignmentId }).eq("id", orderId);
+  await logOrderActivity(me, orderId, "carrybee", { ok: true, consignment: res.consignmentId, amount: Number(form.amountToCollect) });
   revalidatePath(`/admin/orders/${orderId}`);
   revalidatePath("/admin/orders");
   return { ok: true, consignmentId: res.consignmentId, deliveryFee: res.deliveryFee, status: res.status };
@@ -313,7 +322,7 @@ export async function getCourierRatio(
   rawPhone: string,
   force?: boolean
 ): Promise<{ ok: true; data: CourierRatio; checkedAt: number; cached: boolean } | { ok: false; error: string }> {
-  await requireAdmin();
+  const me = await requireStaff();
   const phone = toLocalBdPhone(rawPhone || "");
   if (!/^01\d{9}$/.test(phone)) return { ok: false, error: "সঠিক মোবাইল নম্বর নয়।" };
 
@@ -357,21 +366,21 @@ export async function getCourierRatio(
 
 /** Fetch the latest CarryBee status for an order's consignment. */
 export async function refreshCarryBeeStatus(consignmentId: string) {
-  await requireAdmin();
+  const me = await requireStaff();
   const res = await getParcelStatus(consignmentId);
   return res;
 }
 
 export async function cbCities() {
-  await requireAdmin();
+  const me = await requireStaff();
   return listCities();
 }
 export async function cbZones(cityId: number) {
-  await requireAdmin();
+  const me = await requireStaff();
   return listZones(cityId);
 }
 export async function cbAreas(cityId: number, zoneId: number) {
-  await requireAdmin();
+  const me = await requireStaff();
   return listAreas(cityId, zoneId);
 }
 
@@ -391,7 +400,7 @@ export async function saveOrderInfo(
     created_at?: string | null; // ISO (UTC) — the order date/time
   }
 ) {
-  await requireAdmin();
+  const me = await requireStaff();
   if (!info.customer_name?.trim() || !info.customer_phone?.trim()) {
     return { ok: false, error: "গ্রাহকের নাম ও ফোন আবশ্যক।" };
   }
@@ -414,8 +423,11 @@ export async function saveOrderInfo(
   }
 
   const supabase = getServerSupabase();
+  const { data: before } = await supabase.from("orders").select("customer_name, customer_phone, customer_email, address_line, area, city, district, postcode, notes, created_at").eq("id", orderId).maybeSingle();
   const { error } = await supabase.from("orders").update(patch).eq("id", orderId);
   if (error) return { ok: false, error: error.message };
+  const changed = changedFields(before ?? {}, patch, ["customer_name", "customer_phone", "customer_email", "address_line", "area", "city", "district", "postcode", "notes", "created_at"]);
+  if (Object.keys(changed).length) await logOrderActivity(me, orderId, "edit_info", { changed });
   revalidatePath(`/admin/orders/${orderId}`);
   revalidatePath("/admin/orders");
   return { ok: true };
@@ -431,7 +443,7 @@ export async function saveOrderItemsAndTotals(
   shippingFee: number,
   discount: number
 ) {
-  await requireAdmin();
+  const me = await requireStaff();
   const clean = (items || [])
     .map((it) => ({
       product_id: it.product_id || null,
@@ -456,6 +468,7 @@ export async function saveOrderItemsAndTotals(
   const total = Math.max(0, subtotal + shipping - disc);
 
   const supabase = getServerSupabase();
+  const { data: before } = await supabase.from("orders").select("order_number, total").eq("id", orderId).maybeSingle();
   // Replace items: delete existing, insert the new set.
   const del = await supabase.from("order_items").delete().eq("order_id", orderId);
   if (del.error) return { ok: false, error: del.error.message };
@@ -468,6 +481,21 @@ export async function saveOrderItemsAndTotals(
     .eq("id", orderId);
   if (upd.error) return { ok: false, error: upd.error.message };
 
+  const fromTotal = Number((before as any)?.total ?? 0);
+  await logOrderActivity(me, orderId, "edit_items", {
+    from_total: fromTotal, to_total: total, discount: disc, shipping,
+    items: clean.map((it) => `${it.product_name} × ${it.quantity} @ ${it.unit_price}`),
+  });
+  // A manager lowering the bill → tell the owner.
+  if (me.role === "manager" && total < fromTotal) {
+    await sendAdminPush({
+      title: `⚠️ ${me.name} দাম কমিয়েছে · ${(before as any)?.order_number ?? ""}`,
+      body: `৳${Math.round(fromTotal)} → ৳${Math.round(total)}`,
+      url: `/admin/orders/${orderId}`,
+      tag: `price-${orderId}`,
+    });
+  }
+
   revalidatePath(`/admin/orders/${orderId}`);
   revalidatePath("/admin/orders");
   return { ok: true, subtotal, total };
@@ -475,10 +503,11 @@ export async function saveOrderItemsAndTotals(
 
 /** Move a single order to trash (soft delete — reversible). */
 export async function deleteOrder(orderId: string) {
-  await requireAdmin();
+  const me = await requireStaff();
   const supabase = getServerSupabase();
   const { error } = await supabase.from("orders").update({ deleted_at: new Date().toISOString() }).eq("id", orderId);
   if (error) return { ok: false, error: error.message };
+  await logOrderActivity(me, orderId, "trash");
   revalidatePath("/admin/orders");
   revalidatePath("/admin");
   return { ok: true };
@@ -486,12 +515,13 @@ export async function deleteOrder(orderId: string) {
 
 /** Move many orders to trash (soft delete — reversible, no code needed). */
 export async function bulkTrashOrders(orderIds: string[]) {
-  await requireAdmin();
+  const me = await requireStaff();
   const ids = (orderIds || []).filter(Boolean);
   if (ids.length === 0) return { ok: false, error: "কোনো অর্ডার নির্বাচন করা হয়নি।" };
   const supabase = getServerSupabase();
   const { error } = await supabase.from("orders").update({ deleted_at: new Date().toISOString() }).in("id", ids);
   if (error) return { ok: false, error: error.message };
+  await logOrderActivity(me, ids, "trash");
   revalidatePath("/admin/orders");
   revalidatePath("/admin");
   return { ok: true, count: ids.length };
@@ -499,12 +529,13 @@ export async function bulkTrashOrders(orderIds: string[]) {
 
 /** Restore trashed orders back to the list. */
 export async function bulkRestoreOrders(orderIds: string[]) {
-  await requireAdmin();
+  const me = await requireStaff();
   const ids = (orderIds || []).filter(Boolean);
   if (ids.length === 0) return { ok: false, error: "কোনো অর্ডার নির্বাচন করা হয়নি।" };
   const supabase = getServerSupabase();
   const { error } = await supabase.from("orders").update({ deleted_at: null }).in("id", ids);
   if (error) return { ok: false, error: error.message };
+  await logOrderActivity(me, ids, "restore");
   revalidatePath("/admin/orders");
   revalidatePath("/admin");
   return { ok: true, count: ids.length };
@@ -556,7 +587,7 @@ export interface ManualOrderInput {
 
 /** Create an order manually from the admin (e.g. a Messenger/WhatsApp order). */
 export async function createManualOrder(input: ManualOrderInput) {
-  await requireAdmin();
+  const me = await requireStaff();
   const name = (input.name || "").trim();
   const address = (input.address || "").trim();
   const phoneDigits = (input.phone || "").replace(/\D/g, "");
@@ -671,6 +702,7 @@ export async function createManualOrder(input: ManualOrderInput) {
     }
   }
 
+  await logOrderActivity(me, order.id, "created", { total: Number(order.total), source: input.source ?? null, status });
   revalidatePath("/admin/orders");
   return { ok: true, orderNumber: order.order_number, id: order.id };
 }
@@ -678,7 +710,7 @@ export async function createManualOrder(input: ManualOrderInput) {
 /** Load one order shaped for the OrderPanel editor (used by the in-list edit modal so
  *  editing opens a popup instead of navigating to /admin/orders/[id]). */
 export async function getOrderForPanel(orderId: string) {
-  await requireAdmin();
+  const me = await requireStaff();
   const supabase = getServerSupabase();
   const { data: order, error } = await supabase
     .from("orders")
@@ -728,13 +760,14 @@ export async function getOrderForPanel(orderId: string) {
 
 /** Mark/unmark an order as booked (scheduled) and set its delivery date. */
 export async function saveBooking(orderId: string, isBooked: boolean, bookedDate: string | null) {
-  await requireAdmin();
+  const me = await requireStaff();
   const supabase = getServerSupabase();
   const { error } = await supabase
     .from("orders")
     .update({ is_booked: !!isBooked, booked_date: isBooked && bookedDate ? bookedDate : null })
     .eq("id", orderId);
   if (error) return { ok: false, error: error.message };
+  await logOrderActivity(me, orderId, "booked", { booked: !!isBooked, date: isBooked ? bookedDate : null });
   revalidatePath(`/admin/orders/${orderId}`);
   revalidatePath("/admin/orders");
   revalidatePath("/admin");
@@ -743,14 +776,14 @@ export async function saveBooking(orderId: string, isBooked: boolean, bookedDate
 
 /** AI: read a Messenger/WhatsApp order screenshot and extract name/phone/address. */
 export async function parseOrderScreenshot(base64: string, mediaType: string) {
-  await requireAdmin();
+  const me = await requireStaff();
   if (!base64) return { ok: false, error: "ছবি পাওয়া যায়নি।" };
   return extractOrderFromImage(base64, mediaType);
 }
 
 /** Manually (re)send an SMS for an order from the order detail view. */
 export async function sendManualOrderSms(orderId: string, message: string) {
-  await requireAdmin();
+  const me = await requireStaff();
   if (!message.trim()) return { ok: false, error: "মেসেজ খালি।" };
   const supabase = getServerSupabase();
   const { data: order } = await supabase
@@ -760,6 +793,7 @@ export async function sendManualOrderSms(orderId: string, message: string) {
     .single();
   if (!order) return { ok: false, error: "অর্ডার পাওয়া যায়নি।" };
   await sendSmsAsync({ phone: order.customer_phone, message, orderId });
+  await logOrderActivity(me, orderId, "sms", { message: message.slice(0, 300) });
   revalidatePath("/admin/sms");
   return { ok: true };
 }

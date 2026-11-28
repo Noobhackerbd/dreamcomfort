@@ -10,13 +10,14 @@ import { AdminNav, type NavItem } from "./AdminNav";
 import { Icon } from "./icons";
 import { SignOutButton } from "@/app/admin/SignOutButton";
 
-const PRIMARY = [
+const OWNER_PRIMARY = [
   { href: "/admin", label: "Dashboard", icon: "dashboard" },
   { href: "/admin/orders", label: "Orders", icon: "orders" },
   { href: "/admin/products", label: "Products", icon: "products" },
 ];
 
-export function AdminTabBar({ items }: { items: NavItem[] }) {
+export function AdminTabBar({ items, primary }: { items: NavItem[]; primary?: { href: string; label: string; icon: string }[] }) {
+  const PRIMARY = primary ?? OWNER_PRIMARY;
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   useEffect(() => { setOpen(false); }, [pathname]);
@@ -55,7 +56,7 @@ export function AdminTabBar({ items }: { items: NavItem[] }) {
               <button onClick={() => setOpen(false)} aria-label="Close" className="h-9 w-9 rounded-lg dc-iconbtn flex items-center justify-center active:scale-95"><Icon name="close" className="h-5 w-5" /></button>
             </div>
             <div className="flex-1 overflow-y-auto p-3"><AdminNav items={items} vertical /></div>
-            <div className="p-4 border-t flex items-center justify-end" style={{ borderColor: "var(--a-border)" }}><SignOutButton /></div>
+            <div className="p-4 border-t flex items-center justify-between gap-2" style={{ borderColor: "var(--a-border)" }}><Link href="/admin/account" className="text-sm dc-muted underline-offset-2 hover:underline">পাসওয়ার্ড বদলান</Link><SignOutButton /></div>
           </div>
           <style>{`@keyframes dcDrawer{from{transform:translateX(100%)}to{transform:none}}`}</style>
         </div>

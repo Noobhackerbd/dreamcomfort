@@ -35,20 +35,29 @@ export async function sendOrderPush(o: OrderPushInput): Promise<void> {
     body: `${o.customerName || "গ্রাহক"} · ৳${Math.round(Number(o.total) || 0)}${o.area ? " · " + o.area : ""}`,
     url: `/admin/orders/${o.id}`,
     tag: `order-${o.id}`,
+    audience: "all", // managers handle orders too
   });
 }
 
-/** Send any push to all subscribed admins. Returns how many devices got it. Never throws. */
-export async function sendAdminPush(p: { title: string; body: string; url: string; tag: string }): Promise<number> {
+/** Send a push to the admins' devices. Returns how many devices got it. Never throws.
+ *  `audience` "owner" (default) leaves out managers' devices (Admin → Team); "all" = everyone. */
+export async function sendAdminPush(p: { title: string; body: string; url: string; tag: string; audience?: "owner" | "all" }): Promise<number> {
   try {
     if (!ensureConfigured()) return 0;
     const supabase = getServerSupabase();
-    const { data: subs } = await supabase
+    const { data: all } = await supabase
       .from("push_subscriptions")
-      .select("endpoint, p256dh, auth");
-    if (!subs || subs.length === 0) return 0;
+      .select("endpoint, p256dh, auth, admin_email");
+    let subs = all ?? [];
+    if (p.audience !== "all" && subs.length) {
+      const { data: staff, error } = await supabase.from("staff").select("email");
+      const managers = new Set(error ? [] : (staff ?? []).map((r: any) => String(r.email).toLowerCase()));
+      subs = subs.filter((s: any) => !managers.has(String(s.admin_email || "").toLowerCase()));
+    }
+    if (subs.length === 0) return 0;
 
-    const payload = JSON.stringify({ ...p, icon: "/icon.png" });
+    const { audience: _a, ...msg } = p;
+    const payload = JSON.stringify({ ...msg, icon: "/icon.png" });
     let sent = 0;
     await Promise.all(
       subs.map(async (s: any) => {

@@ -6,6 +6,7 @@ import { Icon } from "@/components/admin/icons";
 import { AbandonedActions } from "./AbandonedActions";
 import { ManualOrderModal, type PickProduct } from "../orders/ManualOrderModal";
 import { AutoRefresh } from "@/components/admin/AutoRefresh";
+import { getAdminIdentity } from "@/lib/admin-auth";
 
 export const dynamic = "force-dynamic";
 
@@ -55,6 +56,7 @@ function rangeCutoff(range?: string): string | null {
 
 export default async function AbandonedPage({ searchParams }: { searchParams: { status?: string; range?: string } }) {
   const supabase = getServerSupabase();
+  const isOwner = (await getAdminIdentity())?.role === "owner";
   const status = searchParams.status ?? "abandoned";
   const range = searchParams.range ?? "";
   const cutoff = rangeCutoff(range);
@@ -207,7 +209,7 @@ export default async function AbandonedPage({ searchParams }: { searchParams: { 
                         />
                       )}
                     </div>
-                    <AbandonedActions id={l.id} status={l.status} />
+                    <AbandonedActions id={l.id} status={l.status} canDelete={isOwner} />
                   </div>
                 </div>
               </div>

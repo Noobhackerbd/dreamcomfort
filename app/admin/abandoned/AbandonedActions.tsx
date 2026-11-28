@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { Icon } from "@/components/admin/icons";
 import { markAbandonedConverted, markAbandonedOpen, deleteAbandoned } from "./actions";
 
-export function AbandonedActions({ id, status }: { id: string; status: string }) {
+export function AbandonedActions({ id, status, canDelete = true }: { id: string; status: string; canDelete?: boolean }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
@@ -28,9 +28,11 @@ export function AbandonedActions({ id, status }: { id: string; status: string })
           <Icon name="refresh" className="h-3.5 w-3.5" /> Reopen
         </button>
       )}
-      <button onClick={() => setConfirm(true)} disabled={busy} className="dc-act dc-act-sm" title="Delete lead" style={{ color: "#dc2626" }}>
-        <Icon name="trash" className="h-4 w-4" />
-      </button>
+      {canDelete && (
+        <button onClick={() => setConfirm(true)} disabled={busy} className="dc-act dc-act-sm" title="Delete lead" style={{ color: "#dc2626" }}>
+          <Icon name="trash" className="h-4 w-4" />
+        </button>
+      )}
 
       {confirm && (
         <div className="fixed inset-0 z-[90] bg-black/50 flex items-center justify-center p-4" onClick={() => !busy && setConfirm(false)}>

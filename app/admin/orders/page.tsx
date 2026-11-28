@@ -8,6 +8,7 @@ import { OrdersList, type OrderRow } from "./OrdersList";
 import { ManualOrderModal, type PickProduct } from "./ManualOrderModal";
 import { OrderSearch } from "./OrderSearch";
 import { DateFilter } from "./DateFilter";
+import { getAdminIdentity } from "@/lib/admin-auth";
 
 export const dynamic = "force-dynamic";
 
@@ -49,6 +50,7 @@ export default async function AdminOrders({
   searchParams: { status?: string; q?: string; page?: string; from?: string; to?: string };
 }) {
   const supabase = getServerSupabase();
+  const isOwner = (await getAdminIdentity())?.role === "owner";
   const page = Math.max(1, Number(searchParams.page) || 1);
   const from = (page - 1) * PAGE_SIZE;
   const to = from + PAGE_SIZE - 1;
@@ -295,7 +297,7 @@ export default async function AdminOrders({
         </p>
       )}
 
-      <OrdersList orders={rows} cbReady={cbReady} bdcReady={bdcReady} isTrash={isTrash} />
+      <OrdersList orders={rows} cbReady={cbReady} bdcReady={bdcReady} isTrash={isTrash} canPurge={isOwner} />
 
       {totalPages > 1 && (
         <div className="mt-6 flex items-center justify-center gap-1.5 flex-wrap">

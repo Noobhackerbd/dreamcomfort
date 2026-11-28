@@ -1,6 +1,6 @@
 // app/api/admin/push/subscribe/route.ts — save an admin's Web Push subscription.
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/admin-auth";
+import { requireStaff } from "@/lib/admin-auth";
 import { getServerSupabase } from "@/lib/supabase/server";
 import { getSupabaseServerClient } from "@/lib/supabase/ssr-server";
 
@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest) {
   try {
-    await requireAdmin();
+    await requireStaff();
   } catch {
     return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
   }

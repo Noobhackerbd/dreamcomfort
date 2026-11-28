@@ -306,7 +306,7 @@ function CarryBeeCell({ cbReady, order }: { cbReady: boolean; order: OrderRow })
   return sent ? <CarryBeeStatusChip orderId={order.id} tracking={order.tracking_id} /> : <CarryBeeSendToggle cbReady={cbReady} order={order} />;
 }
 
-export function OrdersList({ orders, cbReady, bdcReady, isTrash }: { orders: OrderRow[]; cbReady: boolean; bdcReady?: boolean; isTrash?: boolean }) {
+export function OrdersList({ orders, cbReady, bdcReady, isTrash, canPurge = true }: { orders: OrderRow[]; cbReady: boolean; bdcReady?: boolean; isTrash?: boolean; canPurge?: boolean }) {
   const router = useRouter();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [confirmMode, setConfirmMode] = useState<null | "trash" | "purge">(null);
@@ -377,7 +377,7 @@ export function OrdersList({ orders, cbReady, bdcReady, isTrash }: { orders: Ord
           isTrash ? (
             <div className="flex items-center gap-2">
               <button onClick={doRestore} disabled={busy} className="dc-btn disabled:opacity-60"><Icon name="refresh" className="h-3.5 w-3.5" /> Restore</button>
-              <button onClick={() => { setErr(null); setCode(""); setConfirmMode("purge"); }} className="dc-btn" style={{ color: "#b91c1c", borderColor: "#f0c9c9" }}>Delete permanently</button>
+              {canPurge && <button onClick={() => { setErr(null); setCode(""); setConfirmMode("purge"); }} className="dc-btn" style={{ color: "#b91c1c", borderColor: "#f0c9c9" }}>Delete permanently</button>}
             </div>
           ) : (
             <button onClick={() => { setErr(null); setConfirmMode("trash"); }} className="dc-btn" style={{ color: "#b91c1c", borderColor: "#f0c9c9" }}>Move {selectedCount} to trash</button>
@@ -489,7 +489,7 @@ export function OrdersList({ orders, cbReady, bdcReady, isTrash }: { orders: Ord
             {isTrash ? (
               <>
                 <button onClick={doRestore} disabled={busy} className="rounded-lg bg-green-600 px-3 py-1.5 text-sm font-medium">Restore</button>
-                <button onClick={() => { setErr(null); setCode(""); setConfirmMode("purge"); }} className="rounded-lg bg-red-600 px-3 py-1.5 text-sm font-medium">Delete</button>
+                {canPurge && <button onClick={() => { setErr(null); setCode(""); setConfirmMode("purge"); }} className="rounded-lg bg-red-600 px-3 py-1.5 text-sm font-medium">Delete</button>}
               </>
             ) : (
               <button onClick={() => { setErr(null); setConfirmMode("trash"); }} className="rounded-lg bg-red-600 px-3 py-1.5 text-sm font-medium">Trash</button>

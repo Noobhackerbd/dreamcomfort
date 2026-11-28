@@ -9,6 +9,7 @@ import { GlobalSearch } from "@/components/admin/GlobalSearch";
 import { NotificationBell } from "./NotificationBell";
 import type { BookedItem } from "./BookedReminders";
 import { STORE_NAME } from "@/lib/config";
+import { getAdminIdentity } from "@/lib/admin-auth";
 
 export const dynamic = "force-dynamic";
 
@@ -112,8 +113,21 @@ const NAV = [
   { href: "/admin/reviews", label: "Reviews", icon: "target" },
   { href: "/admin/subscribers", label: "Subscribers", icon: "bell" },
   { href: "/admin/workers", label: "Workers", icon: "workers" },
+  { href: "/admin/team", label: "Team", icon: "customers" },
   { href: "/admin/tracking", label: "Tracking Health", icon: "tracking" },
   { href: "/admin/settings", label: "Settings", icon: "settings" },
+];
+
+/** A manager's menu (Admin → Team): orders work only — lib/staff-access.ts. */
+const MANAGER_NAV = [
+  { href: "/admin/today", label: "আজকের কাজ", icon: "clock" },
+  { href: "/admin/orders", label: "Orders", icon: "orders", badgeKey: "bookedDue" },
+  { href: "/admin/abandoned", label: "Abandoned Carts", icon: "abandoned", badgeKey: "abandoned" },
+];
+const MANAGER_TABS = [
+  { href: "/admin/today", label: "আজ", icon: "clock" },
+  { href: "/admin/orders", label: "Orders", icon: "orders" },
+  { href: "/admin/abandoned", label: "Carts", icon: "abandoned" },
 ];
 
 interface Notif { booked: BookedItem[]; pending: number; abandoned: number; lowStock: number; support: number; returnsWaiting: number; noEntry: number }
@@ -170,9 +184,15 @@ export default async function AdminLayout({
     return <>{children}</>;
   }
 
-  const notif = await getNotifications();
+  const me = await getAdminIdentity();
+  if (!me) return <>{children}</>; // signed in but not allowed (middleware sends them to login)
+  const isOwner = me.role === "owner";
+
+  const allNotif = await getNotifications();
+  // A manager hears only about orders: no stock, returns, courier or support alerts.
+  const notif = isOwner ? allNotif : { ...allNotif, lowStock: 0, support: 0, returnsWaiting: 0, noEntry: 0 };
   const badges: Record<string, number> = { abandoned: notif.abandoned, bookedDue: notif.booked.length, support: notif.support, returnsWaiting: notif.returnsWaiting, noEntry: notif.noEntry };
-  const navItems: NavItem[] = NAV.map((n) => ({
+  const navItems: NavItem[] = (isOwner ? NAV : MANAGER_NAV).map((n) => ({
     href: n.href,
     label: n.label,
     icon: (n as any).icon,
@@ -189,12 +209,14 @@ export default async function AdminLayout({
       {/* Desktop sidebar (hidden on mobile) */}
       <aside className="hidden md:flex md:flex-col md:sticky md:top-5 h-[calc(100vh-2.5rem)] dc-sidebar p-3.5">
         <div className="flex items-center gap-2.5 mb-4 pb-4 border-b" style={{ borderColor: "var(--a-border)" }}>
-          <span className="h-9 w-9 rounded-xl dc-mark shrink-0">
-            <img src="/admin-mark.png" alt={STORE_NAME} />
+          <span className="h-9 w-9 rounded-xl dc-mark shrink-0 overflow-hidden">
+            {!isOwner && me.avatarUrl
+              ? <img src={me.avatarUrl} alt={me.name} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+              : <img src="/admin-mark.png" alt={STORE_NAME} />}
           </span>
           <div className="min-w-0 flex-1">
-            <p className="font-display font-bold leading-tight truncate">{STORE_NAME}</p>
-            <p className="text-[11px] dc-muted truncate">{user.email}</p>
+            <p className="font-display font-bold leading-tight truncate">{isOwner ? STORE_NAME : me.name}</p>
+            <p className="text-[11px] dc-muted truncate">{isOwner ? user.email : "ম্যানেজার · " + STORE_NAME}</p>
           </div>
           <NotificationBell booked={notif.booked} pending={notif.pending} abandoned={notif.abandoned} lowStock={notif.lowStock} noEntry={notif.noEntry} returnsWaiting={notif.returnsWaiting} />
         </div>
@@ -203,7 +225,8 @@ export default async function AdminLayout({
           <AdminNav items={navItems} vertical />
         </div>
 
-        <div className="mt-3 pt-3 border-t flex items-center justify-end" style={{ borderColor: "var(--a-border)" }}>
+        <div className="mt-3 pt-3 border-t flex items-center justify-between gap-2" style={{ borderColor: "var(--a-border)" }}>
+          <a href="/admin/account" className="text-xs dc-muted hover:underline">পাসওয়ার্ড বদলান</a>
           <SignOutButton />
         </div>
       </aside>
@@ -211,10 +234,10 @@ export default async function AdminLayout({
       <section className="min-w-0 pb-24 md:pb-0">{children}</section>
 
       {/* Mobile bottom tab bar */}
-      <AdminTabBar items={navItems} />
+      <AdminTabBar items={navItems} primary={isOwner ? undefined : MANAGER_TABS} />
 
-      {/* Floating global search (orders / products / customers) */}
-      <GlobalSearch />
+      {/* Floating global search (orders / products / customers) — owner only */}
+      {isOwner && <GlobalSearch />}
 
       {/* Live updates + new-order sound/toast (client) */}
       <AdminLive />

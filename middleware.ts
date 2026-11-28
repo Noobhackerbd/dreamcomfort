@@ -7,6 +7,7 @@
 //    dedicated routes so those pages are served from the edge cache. The visible URL
 //    (and everything the Pixel/CAPI sees, e.g. fbclid) is unchanged.
 import { createServerClient } from "@supabase/ssr";
+import { managerMayOpen, MANAGER_HOME } from "@/lib/staff-access";
 import { NextResponse, type NextRequest } from "next/server";
 
 const YEAR2 = 63072000; // 2 years in seconds
@@ -125,19 +126,50 @@ export async function middleware(req: NextRequest) {
 
   const isLogin = path.startsWith("/admin/login");
   if (!isLogin) {
-    if (!user) {
+    if (!user?.email) {
       return NextResponse.redirect(new URL("/admin/login", req.url));
     }
+    const email = user.email.toLowerCase();
     const allow = (process.env.ADMIN_ALLOWED_EMAILS || "")
       .split(",")
       .map((s) => s.trim().toLowerCase())
       .filter(Boolean);
-    if (allow.length && (!user.email || !allow.includes(user.email.toLowerCase()))) {
+    if (allow.includes(email)) return res; // owner
+
+    // Manager (Admin → Team)? Orders pages only; a switched-off account is turned away.
+    const staff = await findStaffAtEdge(email);
+    if (staff) {
+      if (!staff.active) return NextResponse.redirect(new URL("/admin/login?denied=1", req.url));
+      if (staff.must_change_password && !path.startsWith("/admin/account")) {
+        return NextResponse.redirect(new URL("/admin/account?first=1", req.url));
+      }
+      if (!managerMayOpen(path)) return NextResponse.redirect(new URL(MANAGER_HOME, req.url));
+      return res;
+    }
+    if (allow.length) {
       return NextResponse.redirect(new URL("/admin/login?denied=1", req.url));
     }
   }
 
   return res;
+}
+
+/** The `staff` row for an email (service key, REST — middleware runs on the edge). null when
+ *  there is none or the table doesn't exist yet. */
+async function findStaffAtEdge(email: string): Promise<{ active: boolean; must_change_password: boolean } | null> {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL, key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key) return null;
+  try {
+    const r = await fetch(`${url}/rest/v1/staff?email=eq.${encodeURIComponent(email)}&select=active,must_change_password&limit=1`, {
+      headers: { apikey: key, authorization: `Bearer ${key}` },
+      cache: "no-store",
+    });
+    if (!r.ok) return null;
+    const rows = (await r.json()) as { active: boolean; must_change_password: boolean }[];
+    return rows[0] ?? null;
+  } catch {
+    return null;
+  }
 }
 
 export const config = {
