@@ -42,7 +42,7 @@ export function normalizeCourierStatus(raw?: string | null): CourierStatus {
   if (/return.*(transit|process|pending|request|way|hub|initiat)|(pending|request).*return/.test(s)) return "in_transit";
   if (/\bdelivered\b|partial(ly)? deliver/.test(s)) return "delivered";      // Delivered, Partial delivery
   if (/return/.test(s)) return "returned";                                   // Return, Returned, Paid return
-  if (/cancel|lost|damage/.test(s)) return "cancelled";                       // Pickup cancelled, Lost
+  if (/cancel|reject|lost|damage/.test(s)) return "cancelled";                // Pickup cancelled, Rejected, Lost
   if (/hold/.test(s)) return "hold";
   if (/pickup|pick up/.test(s) && !/picked/.test(s)) return "pickup_requested"; // Pickup requested / Assigned for pickup
   if (/pending|created|^new$/.test(s)) return "pending";

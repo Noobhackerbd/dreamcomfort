@@ -14,7 +14,8 @@ import { fetchCourierRatio, refreshAndCacheCourierRatio, type CourierRatio } fro
 import { toLocalBdPhone } from "@/lib/carrybee";
 import { markLeadConverted } from "@/app/checkout/lead-actions";
 import { revalidatePath } from "next/cache";
-import { setOrderStatus, pushOrderToCarryBee } from "@/lib/order-courier";
+import { setOrderStatus, pushOrderToCarryBee, resendOrderToCarryBee } from "@/lib/order-courier";
+import { checkOrderAddressById, queueAddressCheck, addressText, type AddressCheck } from "@/lib/address-check";
 
 const STATUSES = [
   "pending",
@@ -428,6 +429,8 @@ export async function saveOrderInfo(
   if (error) return { ok: false, error: error.message };
   const changed = changedFields(before ?? {}, patch, ["customer_name", "customer_phone", "customer_email", "address_line", "area", "city", "district", "postcode", "notes", "created_at"]);
   if (Object.keys(changed).length) await logOrderActivity(me, orderId, "edit_info", { changed });
+  // Address edited → the AI checks it again.
+  if (["address_line", "area", "city", "district"].some((k) => k in changed)) queueAddressCheck(orderId);
   revalidatePath(`/admin/orders/${orderId}`);
   revalidatePath("/admin/orders");
   return { ok: true };
@@ -703,6 +706,7 @@ export async function createManualOrder(input: ManualOrderInput) {
   }
 
   await logOrderActivity(me, order.id, "created", { total: Number(order.total), source: input.source ?? null, status });
+  queueAddressCheck(order.id);
   revalidatePath("/admin/orders");
   return { ok: true, orderNumber: order.order_number, id: order.id };
 }
@@ -795,5 +799,66 @@ export async function sendManualOrderSms(orderId: string, message: string) {
   await sendSmsAsync({ phone: order.customer_phone, message, orderId });
   await logOrderActivity(me, orderId, "sms", { message: message.slice(0, 300) });
   revalidatePath("/admin/sms");
+  return { ok: true };
+}
+
+/** The courier rejected/cancelled the parcel → book it again with the same details. */
+export async function resendToCarryBee(orderId: string) {
+  const me = await requireStaff();
+  const res = await resendOrderToCarryBee(orderId);
+  await logOrderActivity(me, orderId, "carrybee", {
+    ok: res.ok, resend: true, previous: (res as any).previous ?? null,
+    consignment: res.ok ? res.consignmentId : null, error: res.ok ? null : res.error,
+  });
+  revalidatePath(`/admin/orders/${orderId}`);
+  revalidatePath("/admin/orders");
+  revalidatePath("/admin/print-station");
+  return res;
+}
+
+/** AI address check for one order (force = check again even if unchanged). */
+export async function checkOrderAddress(orderId: string, force = false) {
+  await requireStaff();
+  return checkOrderAddressById(orderId, force);
+}
+
+/** AI-check the orders on screen that have no (or an outdated) check. At most 8 per call. */
+export async function checkAddressesBatch(orderIds: string[]) {
+  await requireStaff();
+  const ids = (orderIds || []).filter(Boolean).slice(0, 8);
+  const out: Record<string, AddressCheck> = {};
+  await Promise.all(ids.map(async (id) => {
+    const r = await checkOrderAddressById(id);
+    if (r.ok && r.check) out[id] = r.check;
+  }));
+  return out;
+}
+
+/** Use the AI's aligned address: local part → address line, thana → area, district → district. */
+export async function applyAlignedAddress(orderId: string) {
+  const me = await requireStaff();
+  const supabase = getServerSupabase();
+  const { data: o } = await supabase.from("orders").select("address_line, area, city, district, address_check").eq("id", orderId).maybeSingle();
+  const c = (o as any)?.address_check as AddressCheck | null;
+  if (!o || !c) return { ok: false, error: "আগে AI চেক করুন।" };
+  if (c.input !== addressText(o as any)) return { ok: false, error: "ঠিকানা বদলেছে — আবার চেক করুন।" };
+  if (!c.local && !c.thana && !c.district) return { ok: false, error: "AI কিছু সাজাতে পারেনি — হাতে ঠিক করুন।" };
+  const patch: Record<string, unknown> = {
+    address_line: c.local || (o as any).address_line,
+    area: c.thana || (o as any).area || null,
+    district: c.district || (o as any).district || null,
+  };
+  // City usually repeats the district; drop it when it does so the courier doesn't get it twice.
+  const city = String((o as any).city || "").trim();
+  if (city && patch.district && city.toLowerCase() === String(patch.district).toLowerCase()) patch.city = null;
+  const { error } = await supabase.from("orders").update(patch).eq("id", orderId);
+  if (error) return { ok: false, error: error.message };
+  const changed = changedFields(o as any, patch, ["address_line", "area", "city", "district"]);
+  if (Object.keys(changed).length) await logOrderActivity(me, orderId, "edit_info", { changed, via: "ai_align" });
+  // The aligned text is the checked text in another order — keep the verdict, mark it current.
+  const nowText = addressText({ ...(o as any), ...patch });
+  await supabase.from("orders").update({ address_check: { ...c, input: nowText } }).eq("id", orderId);
+  revalidatePath("/admin/orders");
+  revalidatePath(`/admin/orders/${orderId}`);
   return { ok: true };
 }

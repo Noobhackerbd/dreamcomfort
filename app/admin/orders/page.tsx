@@ -70,11 +70,15 @@ export default async function AdminOrders({
   const csProbe = await supabase.from("orders").select("courier_status").limit(1);
   const hasCourierStatus = !(csProbe.error && ((csProbe.error as any).code === "42703" || /courier_status/i.test(csProbe.error.message || "")));
 
+  const acProbe = await supabase.from("orders").select("address_check").limit(1);
+  const hasAddressCheck = !acProbe.error;
+
   const SELECT_COLS =
     "id, order_number, customer_name, customer_phone, address_line, area, city, district, courier, tracking_id, total, status, notes, created_at, is_booked, booked_date" +
     (hasCallAttempts ? ", call_attempts" : "") +
     (hasSource ? ", source" : "") +
     (hasCourierStatus ? ", courier_status, courier_pickup_at, courier_last_raw" : "") +
+    (hasAddressCheck ? ", address_check" : "") +
     ", order_items(product_name, quantity, products(images))";
 
   const CALL_LIMIT = 3;
@@ -193,6 +197,7 @@ export default async function AdminOrders({
     courier_status: o.courier_status ?? null,
     courier_pickup_at: o.courier_pickup_at ?? null,
     courier_last_raw: o.courier_last_raw ?? null,
+    address_check: hasAddressCheck ? (o.address_check ?? null) : undefined,
     items: (o.order_items ?? []).map((it: any) => ({
       product_name: it.product_name,
       quantity: Number(it.quantity || 0),
@@ -297,7 +302,7 @@ export default async function AdminOrders({
         </p>
       )}
 
-      <OrdersList orders={rows} cbReady={cbReady} bdcReady={bdcReady} isTrash={isTrash} canPurge={isOwner} />
+      <OrdersList orders={rows} cbReady={cbReady} bdcReady={bdcReady} isTrash={isTrash} canPurge={isOwner} aiAddress={hasAddressCheck && aiReady} />
 
       {totalPages > 1 && (
         <div className="mt-6 flex items-center justify-center gap-1.5 flex-wrap">

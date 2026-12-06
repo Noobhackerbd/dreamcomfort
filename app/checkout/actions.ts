@@ -19,6 +19,7 @@ import { trackUrl } from "@/lib/track-link";
 import { markLeadConverted } from "./lead-actions";
 import { refreshAndCacheCourierRatio, getCachedRatios, getRatioForDecision } from "@/lib/bdcourier";
 import { sendOrderPush } from "@/lib/push";
+import { checkOrderAddressById } from "@/lib/address-check";
 import { validateCoupon, redeemCoupon, type CouponResult } from "@/lib/coupons";
 import type { DeliveryArea } from "@/lib/config";
 
@@ -505,6 +506,8 @@ export async function placeOrder(input: PlaceOrderInput): Promise<PlaceOrderResu
         customerName: name,
         area: input.area?.trim() || input.city?.trim() || null,
       }));
+      // AI checks the delivery address (shown on the order card in Admin → Orders).
+      keepAlive(checkOrderAddressById(order.id));
     }
 
     return { ok: true, orderNumber: order.order_number };

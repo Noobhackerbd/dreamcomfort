@@ -18,7 +18,7 @@ export const ORDER_STATUSES = ["pending", "confirmed", "processing", "shipped", 
 export type PushResult = { ok: true; consignmentId: string; deliveryFee?: number; status?: string } | { ok: false; error: string };
 
 /** Create the CarryBee consignment for an order and store it on the order. */
-export async function pushOrderToCarryBee(orderId: string): Promise<PushResult> {
+export async function pushOrderToCarryBee(orderId: string, opts: { merchantOrderId?: string } = {}): Promise<PushResult> {
   if (!(await carrybeeConfigured())) {
     return { ok: false, error: "CarryBee কনফিগার করা হয়নি (Settings পেজে CarryBee তথ্য দিন)।" };
   }
@@ -50,7 +50,7 @@ export async function pushOrderToCarryBee(orderId: string): Promise<PushResult> 
     collectableAmount: Number(order.total), // COD
     itemQuantity: qty,
     itemWeightGrams: weightGrams,
-    merchantOrderId: order.order_number,
+    merchantOrderId: opts.merchantOrderId || order.order_number,
     specialInstruction: order.notes || "",
     productDescription: productDesc,
   });
@@ -59,6 +59,42 @@ export async function pushOrderToCarryBee(orderId: string): Promise<PushResult> 
 
   await supabase.from("orders").update({ courier: "CarryBee", tracking_id: res.consignmentId }).eq("id", orderId);
   return { ok: true, consignmentId: res.consignmentId, deliveryFee: res.deliveryFee, status: res.status };
+}
+
+/**
+ * The courier rejected or cancelled the parcel: book it again with the same details.
+ * The old consignment id is let go (returned as `previous`), a new one is created, and the
+ * order's courier tracking (status, pickup time, label printed, handed over) starts afresh so
+ * the new label prints and Dispatch counts it again. If CarryBee refuses, the old id stays.
+ */
+export async function resendOrderToCarryBee(orderId: string): Promise<(PushResult & { previous?: string })> {
+  if (!(await carrybeeConfigured())) {
+    return { ok: false, error: "CarryBee কনফিগার করা হয়নি (Settings পেজে CarryBee তথ্য দিন)।" };
+  }
+  const supabase = getServerSupabase();
+  const { data: order } = await supabase.from("orders").select("order_number, courier, tracking_id").eq("id", orderId).single();
+  if (!order) return { ok: false, error: "অর্ডার পাওয়া যায়নি।" };
+  if (!order.tracking_id || order.courier !== "CarryBee") {
+    return { ok: false, error: "এই অর্ডার এখনো CarryBee-তে যায়নি — সাধারণভাবে পাঠান।" };
+  }
+  const previous = order.tracking_id as string;
+
+  await supabase.from("orders").update({ tracking_id: null }).eq("id", orderId);
+  let res = await pushOrderToCarryBee(orderId);
+  // Some couriers refuse a second parcel with the same merchant order id → mark it as a resend.
+  if (!res.ok && /duplicate|already|exist|unique|same/i.test(res.error)) {
+    res = await pushOrderToCarryBee(orderId, { merchantOrderId: `${order.order_number}-R${Date.now().toString(36).slice(-3).toUpperCase()}` });
+  }
+  if (!res.ok) {
+    await supabase.from("orders").update({ courier: "CarryBee", tracking_id: previous }).eq("id", orderId);
+    return res;
+  }
+  // Start the new parcel's tracking afresh. (Separate updates: older databases may lack a column.)
+  const now = new Date().toISOString();
+  await supabase.from("orders").update({ courier_status: "pending", courier_status_at: now, courier_last_raw: null, courier_pickup_at: null }).eq("id", orderId);
+  await supabase.from("orders").update({ label_printed_at: null }).eq("id", orderId);
+  await supabase.from("orders").update({ handed_at: null, no_entry_alerted_at: null }).eq("id", orderId);
+  return { ...res, previous };
 }
 
 /**

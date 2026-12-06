@@ -9,7 +9,8 @@ import { CarryBeeActions } from "./CarryBeeActions";
 import { CourierRatioChip } from "./CourierRatio";
 import { SourceIcon } from "@/components/admin/SourceIcon";
 import { OrderEditModal } from "./OrderEditModal";
-import { bulkTrashOrders, bulkRestoreOrders, bulkPurgeOrders, logCallAttempt, resetCallAttempts, refreshCarryBeeStatus, updateOrderStatus } from "./actions";
+import { bulkTrashOrders, bulkRestoreOrders, bulkPurgeOrders, logCallAttempt, resetCallAttempts, refreshCarryBeeStatus, updateOrderStatus, resendToCarryBee, checkOrderAddress, checkAddressesBatch, applyAlignedAddress } from "./actions";
+import { addressText, type AddressCheck } from "@/lib/address-text";
 
 // Soft pastel status pills (matches the storefront's gentle palette).
 const STATUS_META: Record<string, { label: string; icon: string; bg: string; fg: string }> = {
@@ -111,6 +112,7 @@ export interface OrderRow {
   courier_status?: string | null;
   courier_pickup_at?: string | null;
   courier_last_raw?: string | null;
+  address_check?: AddressCheck | null; // undefined = column not there yet
   items: { product_name: string; quantity: number; image?: string | null }[];
   courierRatio?: import("@/lib/bdcourier").CourierRatio | null;
   courierCheckedAt?: number | null;
@@ -223,7 +225,7 @@ function agoLabel(ts: number): string {
   return `${Math.round(m / 60)}h ago`;
 }
 
-function CarryBeeStatusChip({ orderId, tracking }: { orderId: string; tracking: string }) {
+function CarryBeeStatusChip({ orderId, tracking, orderNumber, courierStatus }: { orderId: string; tracking: string; orderNumber: string; courierStatus?: string | null }) {
   const [status, setStatus] = useState<string | null>(null);
   const [checkedAt, setCheckedAt] = useState<number | null>(null);
   const [busy, setBusy] = useState(true);
@@ -267,6 +269,8 @@ function CarryBeeStatusChip({ orderId, tracking }: { orderId: string; tracking: 
       <a href={`/admin/orders/${orderId}/label`} target="_blank" rel="noopener" className="dc-act dc-act-sm" title="Print sticker / label">
         <Icon name="print" className="h-4 w-4" />
       </a>
+      <ResendButton orderId={orderId} orderNumber={orderNumber} tracking={tracking}
+        urgent={courierStatus === "cancelled" || /reject|cancel/i.test(status || "")} />
     </span>
   );
 }
@@ -303,10 +307,128 @@ function CarryBeeSendToggle({ cbReady, order }: { cbReady: boolean; order: Order
 
 function CarryBeeCell({ cbReady, order }: { cbReady: boolean; order: OrderRow }) {
   const sent = order.courier === "CarryBee" && !!order.tracking_id;
-  return sent ? <CarryBeeStatusChip orderId={order.id} tracking={order.tracking_id} /> : <CarryBeeSendToggle cbReady={cbReady} order={order} />;
+  return sent
+    ? <CarryBeeStatusChip orderId={order.id} tracking={order.tracking_id} orderNumber={order.order_number} courierStatus={order.courier_status} />
+    : <CarryBeeSendToggle cbReady={cbReady} order={order} />;
 }
 
-export function OrdersList({ orders, cbReady, bdcReady, isTrash, canPurge = true }: { orders: OrderRow[]; cbReady: boolean; bdcReady?: boolean; isTrash?: boolean; canPurge?: boolean }) {
+/** The courier rejected / cancelled the parcel → book it again with the same details. */
+function ResendButton({ orderId, orderNumber, tracking, urgent }: { orderId: string; orderNumber: string; tracking: string; urgent: boolean }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  async function go() {
+    setBusy(true); setErr(null);
+    const r = await resendToCarryBee(orderId);
+    setBusy(false);
+    if (!r.ok) return setErr(r.error || "পাঠানো যায়নি");
+    try { localStorage.removeItem(`dc:cbstatus:${tracking}`); } catch {}
+    setOpen(false);
+    router.refresh();
+  }
+  return (
+    <>
+      <button type="button" onClick={() => { setErr(null); setOpen(true); }}
+        className={urgent ? "inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold" : "dc-act dc-act-sm"}
+        style={urgent ? { background: "#fdeaea", color: "#dc2626" } : undefined}
+        title="কুরিয়ার রিজেক্ট করলে — একই তথ্যে আবার পাঠান">
+        <Icon name="refresh" className={urgent ? "h-3.5 w-3.5" : "h-4 w-4"} />{urgent && "আবার পাঠান"}
+      </button>
+      {open && (
+        <div className="fixed inset-0 z-[90] bg-black/50 flex items-center justify-center p-4" onClick={() => !busy && setOpen(false)}>
+          <div className="dc-card w-full max-w-sm p-5" onClick={(e) => e.stopPropagation()}>
+            <h3 className="font-bold text-lg mb-1">{orderNumber} আবার কুরিয়ারে পাঠাবেন?</h3>
+            <p className="text-sm dc-muted mb-2">একই নাম, ফোন, ঠিকানা আর টাকায় CarryBee-তে নতুন কনসাইনমেন্ট হবে। পুরনো আইডি <b className="font-mono">{tracking}</b> বাদ যাবে, নতুন লেবেল প্রিন্ট করতে হবে।</p>
+            <p className="text-xs mb-4" style={{ color: "#b45309" }}>পুরনো পার্সেল যদি CarryBee-তে এখনো চালু থাকে, দুইটা পার্সেল হয়ে যেতে পারে — শুধু রিজেক্ট/বাতিল হলে পাঠান।</p>
+            {err && <p className="text-sm text-red-600 mb-3">{err}</p>}
+            <div className="flex justify-end gap-2">
+              <button onClick={() => setOpen(false)} disabled={busy} className="dc-btn">বাতিল</button>
+              <button onClick={go} disabled={busy} className="dc-btn dc-btn-solid disabled:opacity-60">{busy ? "পাঠানো হচ্ছে…" : "হ্যাঁ, আবার পাঠান"}</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+const ADDR_META = {
+  ok: { label: "ঠিকানা ঠিক আছে", short: "ঠিকানা ✓", bg: "#e7f6ec", fg: "#15803d" },
+  weak: { label: "ঠিকানা দুর্বল", short: "ঠিকানা দুর্বল", bg: "#fef3e2", fg: "#b45309" },
+  bad: { label: "ঠিকানা অসম্পূর্ণ", short: "ঠিকানা অসম্পূর্ণ", bg: "#fdeaea", fg: "#dc2626" },
+} as const;
+
+/** AI address check on the card: a quiet ✓ when fine; a warning with the reasons and the
+ *  aligned address (one tap to use it) when the rider may not find the customer. */
+function AddressChip({ order, check, onEdit, onChecked }: {
+  order: OrderRow; check: AddressCheck | null; onEdit: () => void; onChecked: (c: AddressCheck) => void;
+}) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  if (!check) return null;
+  const stale = check.input !== addressText(order);
+  const m = ADDR_META[check.level] ?? ADDR_META.bad;
+  const aligned = [check.local, check.thana, check.district].filter(Boolean).join(", ");
+  const canApply = !stale && aligned && aligned !== addressText(order);
+
+  async function recheck() {
+    setBusy(true); setErr(null);
+    const r = await checkOrderAddress(order.id, true);
+    setBusy(false);
+    if (r.ok && r.check) onChecked(r.check); else setErr(r.error || "চেক করা যায়নি");
+  }
+  async function apply() {
+    setBusy(true); setErr(null);
+    const r = await applyAlignedAddress(order.id);
+    setBusy(false);
+    if (!r.ok) return setErr(r.error || "হয়নি");
+    setOpen(false);
+    router.refresh();
+  }
+
+  return (
+    <span className="relative inline-flex">
+      <button type="button" onClick={() => setOpen((v) => !v)}
+        className="inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-semibold whitespace-nowrap"
+        style={{ background: stale ? "#f1f5f9" : m.bg, color: stale ? "#64748b" : m.fg }}
+        title={stale ? "ঠিকানা বদলেছে — আবার চেক করুন" : check.issues.join(" · ") || m.label}>
+        <Icon name="map" className="h-3 w-3" />{stale ? "ঠিকানা · আবার চেক" : m.short}
+      </button>
+      {open && (
+        <>
+          <div className="fixed inset-0 z-30" onClick={() => setOpen(false)} />
+          <div className="absolute left-0 top-7 z-40 w-72 dc-card p-3 text-xs" style={{ boxShadow: "var(--a-shadow-lg)" }}>
+            <p className="font-bold text-[13px] mb-1" style={{ color: m.fg }}>AI: {m.label}</p>
+            {check.issues.length > 0 && (
+              <ul className="mb-2 list-disc pl-4" style={{ color: "var(--a-text)" }}>
+                {check.issues.map((t) => <li key={t}>{t}</li>)}
+              </ul>
+            )}
+            <p className="dc-muted">এখন:</p>
+            <p className="mb-2">{addressText(order) || "—"}</p>
+            {aligned && (
+              <>
+                <p className="dc-muted">AI সাজিয়েছে:</p>
+                <p className="mb-1"><b>{check.local || "—"}</b>{check.thana ? <> · থানা: <b>{check.thana}</b></> : <span style={{ color: "#dc2626" }}> · থানা নেই</span>}{check.district ? <> · জেলা: <b>{check.district}</b></> : <span style={{ color: "#dc2626" }}> · জেলা নেই</span>}</p>
+              </>
+            )}
+            {err && <p className="mb-1 text-red-600">{err}</p>}
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {canApply && <button type="button" disabled={busy} onClick={apply} className="dc-btn text-xs disabled:opacity-50">সাজানোটা বসান</button>}
+              <button type="button" onClick={() => { setOpen(false); onEdit(); }} className="dc-btn text-xs">হাতে ঠিক করুন</button>
+              <button type="button" disabled={busy} onClick={recheck} className="dc-btn text-xs disabled:opacity-50">{busy ? "…" : "আবার চেক"}</button>
+            </div>
+          </div>
+        </>
+      )}
+    </span>
+  );
+}
+
+export function OrdersList({ orders, cbReady, bdcReady, isTrash, canPurge = true, aiAddress = false }: { orders: OrderRow[]; cbReady: boolean; bdcReady?: boolean; isTrash?: boolean; canPurge?: boolean; aiAddress?: boolean }) {
   const router = useRouter();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [confirmMode, setConfirmMode] = useState<null | "trash" | "purge">(null);
@@ -315,6 +437,29 @@ export function OrdersList({ orders, cbReady, bdcReady, isTrash, canPurge = true
   const [code, setCode] = useState("");
   const [editId, setEditId] = useState<string | null>(null);
   const [lastCalledId, setLastCalledId] = useState<string | null>(null);
+  // AI address checks: saved ones from the page, plus ones checked now for orders without one.
+  const [checks, setChecks] = useState<Record<string, AddressCheck>>({});
+  const checkOf = (o: OrderRow) => checks[o.id] ?? o.address_check ?? null;
+  useEffect(() => {
+    if (!aiAddress || isTrash) return;
+    const todo = orders
+      .filter((o) => ["pending", "confirmed", "processing"].includes(o.status))
+      .filter((o) => !o.address_check || o.address_check.input !== addressText(o))
+      .map((o) => o.id)
+      .slice(0, 24);
+    if (!todo.length) return;
+    let alive = true;
+    (async () => {
+      for (let i = 0; i < todo.length && alive; i += 8) {
+        try {
+          const got = await checkAddressesBatch(todo.slice(i, i + 8));
+          if (alive) setChecks((prev) => ({ ...prev, ...got }));
+        } catch { break; }
+      }
+    })();
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [orders, aiAddress, isTrash]);
 
   useEffect(() => { try { setLastCalledId(localStorage.getItem(LAST_CALLED_KEY)); } catch {} }, []);
   function markCalled(id: string) {
@@ -445,6 +590,11 @@ export function OrdersList({ orders, cbReady, bdcReady, isTrash, canPurge = true
                   <p className="text-[11.5px] truncate" style={{ color: "var(--a-faint)" }}>
                     {[o.address_line, (o.items ?? []).map((it) => `${it.product_name} ×${it.quantity}`).join(", ")].filter(Boolean).join(" · ")}
                   </p>
+                  {!isTrash && aiAddress && checkOf(o) && (checkOf(o)!.level !== "ok" || ["pending", "confirmed"].includes(o.status)) && (
+                    <div className="mt-0.5">
+                      <AddressChip order={o} check={checkOf(o)} onEdit={() => setEditId(o.id)} onChecked={(c) => setChecks((prev) => ({ ...prev, [o.id]: c }))} />
+                    </div>
+                  )}
                   {o.notes && o.notes.trim() && (
                     <p className="mt-1 text-[11px] rounded px-1.5 py-0.5 inline-block truncate max-w-full" style={{ color: "#9a6a12", background: "#fdf6e6" }}>{o.notes}</p>
                   )}

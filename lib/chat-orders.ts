@@ -9,6 +9,7 @@ import "server-only";
 import { getServerSupabase } from "@/lib/supabase/server";
 import { namedProducts, type ChatbotSettings } from "@/lib/chatbot";
 import { sendOrderPush } from "@/lib/push";
+import { queueAddressCheck } from "@/lib/address-check";
 
 export interface ChatOrderDetails {
   name: string;
@@ -108,5 +109,6 @@ export async function createChatOrder(s: ChatbotSettings, d: ChatOrderDetails, c
   if (iErr) return { ok: false as const, error: iErr.message };
 
   await sendOrderPush({ id: order.id, orderNumber: order.order_number, total: Number(order.total), customerName: d.name, area: String(row.area) });
+  queueAddressCheck(order.id);
   return { ok: true as const, duplicate: false, orderNumber: order.order_number as string, total: Number(order.total) };
 }
