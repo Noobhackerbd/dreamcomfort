@@ -834,7 +834,7 @@ export async function checkAddressesBatch(orderIds: string[]) {
   return out;
 }
 
-/** Use the AI's aligned address: local part → address line, thana → area, district → district. */
+/** Put the AI's aligned address (the whole address on one line) into the address line. */
 export async function applyAlignedAddress(orderId: string) {
   const me = await requireStaff();
   const supabase = getServerSupabase();
@@ -842,22 +842,35 @@ export async function applyAlignedAddress(orderId: string) {
   const c = (o as any)?.address_check as AddressCheck | null;
   if (!o || !c) return { ok: false, error: "আগে AI চেক করুন।" };
   if (c.input !== addressText(o as any)) return { ok: false, error: "ঠিকানা বদলেছে — আবার চেক করুন।" };
-  if (!c.local && !c.thana && !c.district) return { ok: false, error: "AI কিছু সাজাতে পারেনি — হাতে ঠিক করুন।" };
-  const patch: Record<string, unknown> = {
-    address_line: c.local || (o as any).address_line,
-    area: c.thana || (o as any).area || null,
-    district: c.district || (o as any).district || null,
-  };
-  // City usually repeats the district; drop it when it does so the courier doesn't get it twice.
-  const city = String((o as any).city || "").trim();
-  if (city && patch.district && city.toLowerCase() === String(patch.district).toLowerCase()) patch.city = null;
-  const { error } = await supabase.from("orders").update(patch).eq("id", orderId);
+  const aligned = (c.aligned || [c.local, c.thana, c.district].filter(Boolean).join(", ")).trim();
+  if (!aligned) return { ok: false, error: "AI কিছু সাজাতে পারেনি — হাতে ঠিক করুন।" };
+  const before = String((o as any).address_line ?? "");
+  const { error } = await supabase.from("orders").update({ address_line: aligned }).eq("id", orderId);
   if (error) return { ok: false, error: error.message };
-  const changed = changedFields(o as any, patch, ["address_line", "area", "city", "district"]);
-  if (Object.keys(changed).length) await logOrderActivity(me, orderId, "edit_info", { changed, via: "ai_align" });
-  // The aligned text is the checked text in another order — keep the verdict, mark it current.
-  const nowText = addressText({ ...(o as any), ...patch });
-  await supabase.from("orders").update({ address_check: { ...c, input: nowText } }).eq("id", orderId);
+  await logOrderActivity(me, orderId, "edit_info", { via: "ai_align", changed: { address_line: [before, aligned] } });
+  await supabase.from("orders").update({
+    address_check: { ...c, autoApplied: true, beforeLine: before, revertedAt: null, input: addressText({ ...(o as any), address_line: aligned }) },
+  }).eq("id", orderId);
+  revalidatePath("/admin/orders");
+  revalidatePath(`/admin/orders/${orderId}`);
+  return { ok: true };
+}
+
+/** Undo the AI's change: put the customer's original address line back (no new AI rewrite). */
+export async function revertAiAddress(orderId: string) {
+  const me = await requireStaff();
+  const supabase = getServerSupabase();
+  const { data: o } = await supabase.from("orders").select("address_line, area, city, district, address_check").eq("id", orderId).maybeSingle();
+  const c = (o as any)?.address_check as AddressCheck | null;
+  if (!o || !c?.autoApplied || c.beforeLine == null) return { ok: false, error: "AI কোনো পরিবর্তন করেনি।" };
+  const now = String((o as any).address_line ?? "");
+  const { error } = await supabase.from("orders").update({ address_line: c.beforeLine }).eq("id", orderId);
+  if (error) return { ok: false, error: error.message };
+  await logOrderActivity(me, orderId, "edit_info", { via: "ai_revert", changed: { address_line: [now, c.beforeLine] } });
+  // The verdict was made on the original text, so it still fits it.
+  await supabase.from("orders").update({
+    address_check: { ...c, revertedAt: new Date().toISOString(), input: addressText({ ...(o as any), address_line: c.beforeLine }) },
+  }).eq("id", orderId);
   revalidatePath("/admin/orders");
   revalidatePath(`/admin/orders/${orderId}`);
   return { ok: true };

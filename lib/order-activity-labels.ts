@@ -14,7 +14,12 @@ export function describeActivity(action: string, d: any = {}): string {
     case "status": return `${STATUS[d.from] ?? d.from ?? "—"} → ${STATUS[d.to] ?? d.to}`;
     case "call": return `কল করেছে (${d.count ?? ""} বার)`;
     case "call_reset": return "কলের সংখ্যা শূন্য করেছে";
-    case "edit_info": return `${d.via === "ai_align" ? "AI-র সাজানো ঠিকানা বসিয়েছে" : "বদলেছে"}: ${Object.keys(d.changed ?? {}).map((k) => FIELD[k] ?? k).join(", ") || "তথ্য"}`;
+    case "edit_info": {
+      const addr = d.changed?.address_line as [string, string] | undefined;
+      if (d.via === "ai_align" && addr) return `ঠিকানা সাজানো হয়েছে: “${addr[0] || "—"}” → “${addr[1]}”`;
+      if (d.via === "ai_revert" && addr) return `AI-র আগের ঠিকানা ফেরত: “${addr[1]}”`;
+      return `বদলেছে: ${Object.keys(d.changed ?? {}).map((k) => FIELD[k] ?? k).join(", ") || "তথ্য"}`;
+    }
     case "edit_items": return Number(d.from_total) !== Number(d.to_total) ? `পণ্য/দাম বদলেছে: ${tk(d.from_total)} → ${tk(d.to_total)}` : "পণ্য বদলেছে";
     case "booked": return d.booked ? `Booked করেছে · ${d.date ?? ""}` : "Booked তুলে দিয়েছে";
     case "courier": return `কুরিয়ার: ${d.courier ?? "—"} ${d.tracking ?? ""}`.trim();

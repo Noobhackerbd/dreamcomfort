@@ -12,6 +12,7 @@ import { queueSms } from "@/lib/sms";
 import { fillTemplate, withTrackLink, STATUS_SMS_MAP } from "@/lib/sms/templates";
 import { trackUrl } from "@/lib/track-link";
 import { createParcel, carrybeeConfigured } from "@/lib/carrybee";
+import { addressText } from "@/lib/address-text";
 
 export const ORDER_STATUSES = ["pending", "confirmed", "processing", "shipped", "delivered", "cancelled", "returned"];
 
@@ -36,7 +37,8 @@ export async function pushOrderToCarryBee(orderId: string, opts: { merchantOrder
 
   const items = order.order_items ?? [];
   const qty = items.reduce((n: number, it: any) => n + Number(it.quantity || 0), 0) || 1;
-  const address = [order.address_line, order.area, order.city, order.district].filter(Boolean).join(", ");
+  // One line for the courier; area / city / district only when the line doesn't already say them.
+  const address = addressText(order);
   const productDesc = items.map((it: any) => `${it.product_name} x${it.quantity}`).join(", ").slice(0, 250);
 
   // Default parcel weight from Settings (kg → grams); falls back to 1.5kg.

@@ -9,7 +9,7 @@ import { CarryBeeActions } from "./CarryBeeActions";
 import { CourierRatioChip } from "./CourierRatio";
 import { SourceIcon } from "@/components/admin/SourceIcon";
 import { OrderEditModal } from "./OrderEditModal";
-import { bulkTrashOrders, bulkRestoreOrders, bulkPurgeOrders, logCallAttempt, resetCallAttempts, refreshCarryBeeStatus, updateOrderStatus, resendToCarryBee, checkOrderAddress, checkAddressesBatch, applyAlignedAddress } from "./actions";
+import { bulkTrashOrders, bulkRestoreOrders, bulkPurgeOrders, logCallAttempt, resetCallAttempts, refreshCarryBeeStatus, updateOrderStatus, resendToCarryBee, checkOrderAddress, checkAddressesBatch, applyAlignedAddress, revertAiAddress } from "./actions";
 import { addressText, type AddressCheck } from "@/lib/address-text";
 
 // Soft pastel status pills (matches the storefront's gentle palette).
@@ -291,7 +291,7 @@ function CarryBeeSendToggle({ cbReady, order }: { cbReady: boolean; order: Order
             compact
             order={{
               id: order.id, orderNumber: order.order_number, name: order.customer_name, phone: order.customer_phone,
-              address: [order.address_line, order.area, order.city, order.district].filter(Boolean).join(", "),
+              address: addressText(order),
               total: Number(order.total),
               quantity: (order.items ?? []).reduce((n, it) => n + Number(it.quantity || 0), 0) || 1,
               description: (order.items ?? []).map((it) => `${it.product_name} x${it.quantity}`).join(", "),
@@ -371,14 +371,23 @@ function AddressChip({ order, check, onEdit, onChecked }: {
   if (!check) return null;
   const stale = check.input !== addressText(order);
   const m = ADDR_META[check.level] ?? ADDR_META.bad;
-  const aligned = [check.local, check.thana, check.district].filter(Boolean).join(", ");
-  const canApply = !stale && aligned && aligned !== addressText(order);
+  const aligned = (check.aligned || [check.local, check.thana, check.district].filter(Boolean).join(", ")).trim();
+  const aiChanged = !!check.autoApplied && !check.revertedAt && check.beforeLine != null;
+  const canApply = !stale && !aiChanged && !!aligned && aligned !== (order.address_line || "").trim();
 
   async function recheck() {
     setBusy(true); setErr(null);
     const r = await checkOrderAddress(order.id, true);
     setBusy(false);
     if (r.ok && r.check) onChecked(r.check); else setErr(r.error || "চেক করা যায়নি");
+  }
+  async function undo() {
+    setBusy(true); setErr(null);
+    const r = await revertAiAddress(order.id);
+    setBusy(false);
+    if (!r.ok) return setErr(r.error || "হয়নি");
+    setOpen(false);
+    router.refresh();
   }
   async function apply() {
     setBusy(true); setErr(null);
@@ -396,6 +405,7 @@ function AddressChip({ order, check, onEdit, onChecked }: {
         style={{ background: stale ? "#f1f5f9" : m.bg, color: stale ? "#64748b" : m.fg }}
         title={stale ? "ঠিকানা বদলেছে — আবার চেক করুন" : check.issues.join(" · ") || m.label}>
         <Icon name="map" className="h-3 w-3" />{stale ? "ঠিকানা · আবার চেক" : m.short}
+        {aiChanged && !stale && <span className="ml-0.5 rounded-full px-1 text-[9px] font-bold" style={{ background: "#ede9fe", color: "#6d28d9" }}>AI সাজিয়েছে</span>}
       </button>
       {open && (
         <>
@@ -407,17 +417,29 @@ function AddressChip({ order, check, onEdit, onChecked }: {
                 {check.issues.map((t) => <li key={t}>{t}</li>)}
               </ul>
             )}
-            <p className="dc-muted">এখন:</p>
-            <p className="mb-2">{addressText(order) || "—"}</p>
-            {aligned && (
+            <p className="dc-muted">এখনকার ঠিকানা{aiChanged ? " (AI সাজিয়েছে)" : ""}:</p>
+            <p className="mb-2 font-semibold">{order.address_line || "—"}</p>
+            {aiChanged && (
               <>
-                <p className="dc-muted">AI সাজিয়েছে:</p>
-                <p className="mb-1"><b>{check.local || "—"}</b>{check.thana ? <> · থানা: <b>{check.thana}</b></> : <span style={{ color: "#dc2626" }}> · থানা নেই</span>}{check.district ? <> · জেলা: <b>{check.district}</b></> : <span style={{ color: "#dc2626" }}> · জেলা নেই</span>}</p>
+                <p className="dc-muted">কাস্টমার লিখেছিল:</p>
+                <p className="mb-2">{check.beforeLine || "—"}</p>
               </>
             )}
+            {!aiChanged && aligned && aligned !== (order.address_line || "").trim() && (
+              <>
+                <p className="dc-muted">AI-র সাজানো ঠিকানা:</p>
+                <p className="mb-2">{aligned}</p>
+              </>
+            )}
+            <p className="mb-1">
+              {check.thana ? <>থানা: <b>{check.thana}</b></> : <span style={{ color: "#dc2626" }}>থানা নেই</span>}
+              {" · "}
+              {check.district ? <>জেলা: <b>{check.district}</b></> : <span style={{ color: "#dc2626" }}>জেলা নেই</span>}
+            </p>
             {err && <p className="mb-1 text-red-600">{err}</p>}
             <div className="mt-2 flex flex-wrap gap-1.5">
               {canApply && <button type="button" disabled={busy} onClick={apply} className="dc-btn text-xs disabled:opacity-50">সাজানোটা বসান</button>}
+              {aiChanged && <button type="button" disabled={busy} onClick={undo} className="dc-btn text-xs disabled:opacity-50">আগের ঠিকানায় ফেরত</button>}
               <button type="button" onClick={() => { setOpen(false); onEdit(); }} className="dc-btn text-xs">হাতে ঠিক করুন</button>
               <button type="button" disabled={busy} onClick={recheck} className="dc-btn text-xs disabled:opacity-50">{busy ? "…" : "আবার চেক"}</button>
             </div>
@@ -454,6 +476,8 @@ export function OrdersList({ orders, cbReady, bdcReady, isTrash, canPurge = true
         try {
           const got = await checkAddressesBatch(todo.slice(i, i + 8));
           if (alive) setChecks((prev) => ({ ...prev, ...got }));
+          // The AI rewrote some address lines → reload so the cards show the new lines.
+          if (alive && Object.entries(got).some(([id, c]) => { const o = orders.find((x) => x.id === id); return !!o && c.input !== addressText(o); })) router.refresh();
         } catch { break; }
       }
     })();
@@ -590,7 +614,7 @@ export function OrdersList({ orders, cbReady, bdcReady, isTrash, canPurge = true
                   <p className="text-[11.5px] truncate" style={{ color: "var(--a-faint)" }}>
                     {[o.address_line, (o.items ?? []).map((it) => `${it.product_name} ×${it.quantity}`).join(", ")].filter(Boolean).join(" · ")}
                   </p>
-                  {!isTrash && aiAddress && checkOf(o) && (checkOf(o)!.level !== "ok" || ["pending", "confirmed"].includes(o.status)) && (
+                  {!isTrash && aiAddress && checkOf(o) && (checkOf(o)!.level !== "ok" || checkOf(o)!.autoApplied || ["pending", "confirmed"].includes(o.status)) && (
                     <div className="mt-0.5">
                       <AddressChip order={o} check={checkOf(o)} onEdit={() => setEditId(o.id)} onChecked={(c) => setChecks((prev) => ({ ...prev, [o.id]: c }))} />
                     </div>
