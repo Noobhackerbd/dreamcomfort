@@ -92,7 +92,7 @@ export async function getPrintQueue() {
       .eq("courier", "CarryBee")
       .eq("label_printed", false)
       .not("tracking_id", "is", null)
-      .in("status", ["confirmed", "processing", "shipped"])
+      .eq("status", "confirmed") // labels print only for confirmed orders
       .order("created_at", { ascending: true })
       .limit(20);
   const { data, error } = await q("id, order_number, tracking_id, customer_name");
@@ -874,4 +874,12 @@ export async function revertAiAddress(orderId: string) {
   revalidatePath("/admin/orders");
   revalidatePath(`/admin/orders/${orderId}`);
   return { ok: true };
+}
+
+/** Print Station: may this order's label print right now? Only confirmed orders print. */
+export async function labelPrintable(orderId: string) {
+  await requireAdmin();
+  const { data } = await getServerSupabase().from("orders").select("status").eq("id", orderId).maybeSingle();
+  const status = (data as any)?.status ?? null;
+  return { ok: status === "confirmed", status };
 }

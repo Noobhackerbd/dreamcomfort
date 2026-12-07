@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { getPrintQueue, markLabelPrinted, getPrintedProductCounts, getPrintHistory, type PrintKind } from "../orders/actions";
+import { getPrintQueue, markLabelPrinted, getPrintedProductCounts, getPrintHistory, type PrintKind, labelPrintable } from "../orders/actions";
 
 type History = Awaited<ReturnType<typeof getPrintHistory>>["rows"];
 interface ProdCount { name: string; image: string | null; count: number }
@@ -101,6 +101,12 @@ export function PrintStation() {
     processed.current.add(printKey(o));
     setCurrent(o);
     try {
+      // Only confirmed orders print; anything else leaves the queue unprinted.
+      const chk = await labelPrintable(o.id);
+      if (!chk.ok) {
+        setQueue((q) => q.filter((x) => x.id !== o.id));
+        return;
+      }
       await printLabel(o.id);
       const r = await markLabelPrinted(o.id, kind);
       if (!r.ok) throw new Error(r.error);

@@ -205,6 +205,7 @@ export function OrderPanel({ order, cbConfigured, embedded, onClose }: { order: 
     description: items.map((it) => `${it.product_name} x${it.quantity}`).join(", "),
     courier: order.courier,
     trackingId: order.tracking_id,
+    status: order.status,
   };
 
   return (

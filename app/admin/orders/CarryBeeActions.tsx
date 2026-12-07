@@ -22,6 +22,7 @@ export interface CbOrder {
   description: string;
   courier: string;
   trackingId: string;
+  status?: string; // labels print only when "confirmed"
 }
 
 interface Opt { id: number; name: string }
@@ -66,14 +67,18 @@ export function CarryBeeActions({
         <div className="rounded-md bg-gray-100 px-2 py-1 font-mono inline-block">{order.trackingId}</div>
         {status && <div>স্ট্যাটাস: <b>{status}</b></div>}
         <div className="flex gap-2">
-          <a
-            href={`/admin/orders/${order.id}/label`}
-            target="_blank"
-            rel="noopener"
-            className="rounded-lg border px-3 py-1 hover:border-brand"
-          >
-            🖨️ Print
-          </a>
+          {(!order.status || order.status === "confirmed") ? (
+            <a
+              href={`/admin/orders/${order.id}/label`}
+              target="_blank"
+              rel="noopener"
+              className="rounded-lg border px-3 py-1 hover:border-brand"
+            >
+              🖨️ Print
+            </a>
+          ) : (
+            <span className="rounded-lg border px-3 py-1 text-gray-400" title="শুধু Confirmed অর্ডারের লেবেল প্রিন্ট হয়">🖨️ শুধু Confirmed-এ</span>
+          )}
           <button onClick={refresh} disabled={busy} className="rounded-lg border px-3 py-1 hover:border-brand disabled:opacity-60">
             {busy ? "..." : "🔄"}
           </button>

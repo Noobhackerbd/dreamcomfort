@@ -127,12 +127,20 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
   const supabase = getServerSupabase();
   const { data: order } = await supabase
     .from("orders")
-    .select("courier, tracking_id, order_number, customer_name, customer_phone, order_items(product_name, quantity)")
+    .select("status, courier, tracking_id, order_number, customer_name, customer_phone, order_items(product_name, quantity)")
     .eq("id", params.id)
     .single();
 
   if (!order?.tracking_id || order.courier !== "CarryBee") {
     return NextResponse.json({ error: "এই অর্ডারের CarryBee কনসাইনমেন্ট নেই।" }, { status: 400 });
+  }
+
+  // Labels print only for confirmed orders (Print Station, card buttons, links — all of them).
+  if (order.status !== "confirmed") {
+    return new NextResponse(errorPage(`${order.order_number} এখন “${order.status}” — শুধু Confirmed অর্ডারের লেবেল প্রিন্ট হয়।`), {
+      status: 409,
+      headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
+    });
   }
 
   const pod = await fetchPrintPod(order.tracking_id);

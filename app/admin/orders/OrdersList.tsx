@@ -225,7 +225,7 @@ function agoLabel(ts: number): string {
   return `${Math.round(m / 60)}h ago`;
 }
 
-function CarryBeeStatusChip({ orderId, tracking, orderNumber, courierStatus }: { orderId: string; tracking: string; orderNumber: string; courierStatus?: string | null }) {
+function CarryBeeStatusChip({ orderId, tracking, orderNumber, courierStatus, orderStatus }: { orderId: string; tracking: string; orderNumber: string; courierStatus?: string | null; orderStatus?: string }) {
   const [status, setStatus] = useState<string | null>(null);
   const [checkedAt, setCheckedAt] = useState<number | null>(null);
   const [busy, setBusy] = useState(true);
@@ -266,9 +266,11 @@ function CarryBeeStatusChip({ orderId, tracking, orderNumber, courierStatus }: {
         <span className="truncate max-w-[120px]">{status ? status : busy ? "Loading…" : err ? "No status" : "—"}</span>
         {checkedAt && <span style={{ opacity: 0.55, fontWeight: 500 }}>· {agoLabel(checkedAt)}</span>}
       </button>
-      <a href={`/admin/orders/${orderId}/label`} target="_blank" rel="noopener" className="dc-act dc-act-sm" title="Print sticker / label">
-        <Icon name="print" className="h-4 w-4" />
-      </a>
+      {orderStatus === "confirmed" && (
+        <a href={`/admin/orders/${orderId}/label`} target="_blank" rel="noopener" className="dc-act dc-act-sm" title="Print sticker / label">
+          <Icon name="print" className="h-4 w-4" />
+        </a>
+      )}
       <ResendButton orderId={orderId} orderNumber={orderNumber} tracking={tracking}
         urgent={courierStatus === "cancelled" || /reject|cancel/i.test(status || "")} />
     </span>
@@ -308,7 +310,7 @@ function CarryBeeSendToggle({ cbReady, order }: { cbReady: boolean; order: Order
 function CarryBeeCell({ cbReady, order }: { cbReady: boolean; order: OrderRow }) {
   const sent = order.courier === "CarryBee" && !!order.tracking_id;
   return sent
-    ? <CarryBeeStatusChip orderId={order.id} tracking={order.tracking_id} orderNumber={order.order_number} courierStatus={order.courier_status} />
+    ? <CarryBeeStatusChip orderId={order.id} tracking={order.tracking_id} orderNumber={order.order_number} courierStatus={order.courier_status} orderStatus={order.status} />
     : <CarryBeeSendToggle cbReady={cbReady} order={order} />;
 }
 
