@@ -7,6 +7,7 @@ import { getAdminIdentity } from "@/lib/admin-auth";
 import { taka } from "@/lib/format";
 import { Icon } from "@/components/admin/icons";
 import { AutoRefresh } from "@/components/admin/AutoRefresh";
+import { CallLink } from "./CallLink";
 
 export const dynamic = "force-dynamic";
 
@@ -129,11 +130,7 @@ function Section({ title, hint, icon, rows, empty, showCalls, showBooked }: {
                   {showBooked && o.booked_date && <span style={{ color: "#b45309" }}>Booked {o.booked_date}</span>}
                 </p>
               </Link>
-              {telHref(o.customer_phone) && (
-                <a href={telHref(o.customer_phone)} className="inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-semibold" style={{ background: "var(--a-coral-soft)", color: "var(--a-coral)" }}>
-                  <Icon name="phone" className="h-4 w-4" /> কল
-                </a>
-              )}
+              {telHref(o.customer_phone) && <CallLink orderId={o.id} href={telHref(o.customer_phone)!} />}
             </div>
           ))}
         </div>

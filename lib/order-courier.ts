@@ -133,26 +133,31 @@ export async function setOrderStatus(orderId: string, status: string): Promise<{
   const { error } = await supabase.from("orders").update({ status }).eq("id", orderId);
   if (error) return { ok: false, error: error.message };
 
-  // Status SMS for statuses that have a template (confirmed/shipped/delivered). Best-effort.
-  const templateKey = STATUS_SMS_MAP[status];
-  if (templateKey) {
-    try {
-      const { data: order } = await supabase
-        .from("orders")
-        .select("customer_name, customer_phone, order_number, tracking_id")
-        .eq("id", orderId)
-        .single();
-      if (order) {
-        const templates = await getSmsTemplates();
-        const msg = fillTemplate(withTrackLink((templates as any)[templateKey], templateKey), {
-          name: order.customer_name,
-          order: order.order_number,
-          tracking: order.tracking_id ?? "",
-          link: trackUrl(order.order_number),
-        });
-        queueSms({ phone: order.customer_phone, message: msg, orderId, event: templateKey });
-      }
-    } catch { /* never block a status change on SMS */ }
-  }
+  await sendStatusSms(orderId, status);
   return { ok: true, trackingId };
+}
+
+/** The status SMS for statuses that have a template (confirmed / shipped / delivered).
+ *  Best-effort: never throws. */
+export async function sendStatusSms(orderId: string, status: string): Promise<void> {
+  const templateKey = STATUS_SMS_MAP[status];
+  if (!templateKey) return;
+  try {
+    const supabase = getServerSupabase();
+    const { data: order } = await supabase
+      .from("orders")
+      .select("customer_name, customer_phone, order_number, tracking_id")
+      .eq("id", orderId)
+      .single();
+    if (order) {
+      const templates = await getSmsTemplates();
+      const msg = fillTemplate(withTrackLink((templates as any)[templateKey], templateKey), {
+        name: order.customer_name,
+        order: order.order_number,
+        tracking: order.tracking_id ?? "",
+        link: trackUrl(order.order_number),
+      });
+      queueSms({ phone: order.customer_phone, message: msg, orderId, event: templateKey });
+    }
+  } catch { /* never block a status change on SMS */ }
 }

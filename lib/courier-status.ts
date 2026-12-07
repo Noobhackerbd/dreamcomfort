@@ -6,6 +6,8 @@
 //   • "Assigned for delivery" / "Out for delivery" are NOT delivered — only "Delivered" /
 //     "Partial delivery" are. (The old /deliver/ match marked parcels delivered while the
 //     rider was still on the way.)
+//   • In transit (picked up, at a sorting hub, on the way, assigned for delivery) → a confirmed /
+//     processing order becomes "shipped" (and gets the shipped SMS, like a Dispatch scan).
 //   • Returned → main status "returned" and `returned_at` is stamped; the parcel then waits
 //     at Admin → Returns until its label QR is scanned ("received").
 //   • A parcel we had as delivered that later shows Return → flag "late_return".
@@ -13,6 +15,7 @@
 //     it leaves the Returns list (status becomes delivered).
 
 import { getParcelStatus } from "@/lib/carrybee";
+import { sendStatusSms } from "@/lib/order-courier";
 
 export type CourierStatus =
   | "pending"
@@ -102,6 +105,9 @@ export function planStatusUpdate(order: TrackableOrder, raw: string | undefined,
     patch.returned_at = nowIso;          // the Returns list starts counting from here
     patch.return_received_at = null;
     if (prev === "delivered") flag = "late_return";
+  } else if (norm === "in_transit" && (prev === "confirmed" || prev === "processing")) {
+    // Picked up, at a sorting hub, on the way, assigned for delivery → the parcel has left us.
+    patch.status = "shipped";
   } else if (prev === "delivered" && norm !== "delivered" && norm !== "returned" && MISREAD_DELIVERED.test(order.courier_last_raw || "")) {
     // Undo the old "Assigned for delivery = delivered" mistake: the parcel is still out.
     patch.status = "shipped";
@@ -145,6 +151,18 @@ export async function refreshOneOrderStatus(supabase: any, order: TrackableOrder
     error = Object.keys(patch).length ? (await supabase.from("orders").update(patch).eq("id", id)).error : null;
   }
   if (error) return { id, ok: false, error: error.message };
+
+  if (plan.mainStatusChanged && typeof patch.status === "string") {
+    // The order's timeline: the courier moved it (not a person).
+    try {
+      await supabase.from("order_activity").insert({
+        order_id: id, action: "status", actor_name: "কুরিয়ার", actor_role: "system", actor_email: null,
+        detail: { from: order.status ?? null, to: patch.status, courier: res.status },
+      });
+    } catch { /* ignore */ }
+    // Left our hands by itself (no Dispatch scan) → the customer still gets the shipped SMS.
+    if (patch.status === "shipped" && !plan.reverted) await sendStatusSms(id, "shipped");
+  }
 
   return {
     id, ok: true, courierStatus: plan.norm, raw: res.status,

@@ -159,7 +159,7 @@ function MemberCard({ m, onChange }: { m: Member; onChange: () => void }) {
     ["ক্যান্সেল", m.today.cancelled, m.week.cancelled],
     ["কুরিয়ারে", m.today.couriered, m.week.couriered],
     ["নতুন অর্ডার", m.today.created, m.week.created],
-    ["এডিট", m.today.edits, m.week.edits],
+    ["এডিট (অর্ডার)", m.today.edits, m.week.edits],
   ];
 
   return (
@@ -214,6 +214,21 @@ function MemberCard({ m, onChange }: { m: Member; onChange: () => void }) {
           </tbody>
         </table>
       </div>
+
+      {m.cancels.length > 0 && (
+        <details className="mt-3">
+          <summary className="cursor-pointer text-sm font-semibold">ক্যান্সেলের কারণ (৭ দিন · {bn(m.cancels.length)})</summary>
+          <div className="mt-2 grid">
+            {m.cancels.map((c, i) => (
+              <a key={`${c.orderId}-${c.at}`} href={`/admin/orders/${c.orderId}`} className="flex flex-wrap items-baseline gap-x-2 py-1.5 text-sm hover:bg-[var(--a-surface-2)]" style={{ borderTop: i ? "1px solid var(--a-border)" : undefined }}>
+                <span className="font-bold" style={{ color: "var(--a-brand)" }}>{c.orderNumber}</span>
+                <span style={c.reason ? undefined : { color: "#b45309" }}>{c.reason || "কারণ লেখা নেই (আগের)"}</span>
+                <span className="ml-auto text-xs dc-muted">{when(c.at)}</span>
+              </a>
+            ))}
+          </div>
+        </details>
+      )}
     </div>
   );
 }

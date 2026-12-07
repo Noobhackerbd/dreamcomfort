@@ -117,6 +117,7 @@ export async function GET(req: NextRequest) {
     queued,
     checked: outcomes.length,
     left: work.length - outcomes.length,
+    shipped: pick((o) => o.mainStatusChanged && o.newStatus === "shipped" && !o.reverted),
     delivered: pick((o) => o.mainStatusChanged && o.newStatus === "delivered"),
     returned: pick((o) => o.mainStatusChanged && o.newStatus === "returned"),
     lateReturn: pick((o) => o.flag === "late_return"),

@@ -11,8 +11,8 @@ const tk = (n: unknown) => `৳${Math.round(Number(n) || 0)}`;
 
 export function describeActivity(action: string, d: any = {}): string {
   switch (action) {
-    case "status": return `${STATUS[d.from] ?? d.from ?? "—"} → ${STATUS[d.to] ?? d.to}`;
-    case "call": return `কল করেছে (${d.count ?? ""} বার)`;
+    case "status": return `${STATUS[d.from] ?? d.from ?? "—"} → ${STATUS[d.to] ?? d.to}${d.reason ? ` · কারণ: ${d.reason}` : ""}`;
+    case "call": return d.via === "number" ? "নম্বরে চাপ দিয়ে কল করেছে" : `কল করেছে (${d.count ?? ""} বার)`;
     case "call_reset": return "কলের সংখ্যা শূন্য করেছে";
     case "edit_info": {
       const addr = d.changed?.address_line as [string, string] | undefined;

@@ -62,7 +62,8 @@ export async function getTeam() {
     cancelled: list.filter((a) => a.action === "status" && a.detail?.to === "cancelled").length,
     couriered: list.filter((a) => a.action === "carrybee" && a.detail?.ok !== false).length,
     created: list.filter((a) => a.action === "created").length,
-    edits: list.filter((a) => a.action === "edit_info" || a.action === "edit_items").length,
+    // Orders edited (one per order, however many saves) — the AI's own address tidying isn't theirs.
+    edits: new Set(list.filter((a) => (a.action === "edit_info" || a.action === "edit_items") && a.detail?.via !== "ai_align").map((a) => a.order_id)).size,
   });
   const members = (staff ?? []).map((m: any) => {
     const mine = rows.filter((a) => a.actor_email === m.email);
@@ -73,6 +74,10 @@ export async function getTeam() {
       today: tally(mine.filter((a) => a.created_at >= dayStart)),
       week: tally(mine),
       lastAt: (mine[0]?.created_at as string) || null,
+      cancels: mine
+        .filter((a) => a.action === "status" && a.detail?.to === "cancelled")
+        .slice(0, 15)
+        .map((a) => ({ orderId: a.order_id as string, orderNumber: (a.orders?.order_number as string) || "", reason: (a.detail?.reason as string) || "", at: a.created_at as string })),
     };
   });
   const feed = rows.slice(0, 40).map((a) => ({

@@ -27,13 +27,22 @@ const STATUSES = [
   "returned",
 ];
 
-export async function updateOrderStatus(orderId: string, status: string) {
+export async function updateOrderStatus(orderId: string, status: string, cancelReason?: string) {
   const me = await requireStaff();
+  const reason = String(cancelReason ?? "").trim().slice(0, 300);
+  // A team member must say why an order is cancelled (Admin → Team shows the reasons).
+  if (status === "cancelled" && me.role === "manager" && reason.length < 3) {
+    return { ok: false as const, error: "ক্যান্সেলের কারণ লিখুন।", needReason: true };
+  }
   const { data: before } = await getServerSupabase().from("orders").select("status").eq("id", orderId).maybeSingle();
   // Confirming with CarryBee auto-send on: the order is confirmed only after CarryBee
   // returns a consignment id (see lib/order-courier.ts).
   const r = await setOrderStatus(orderId, status);
-  if ((r as any)?.ok !== false) await logOrderActivity(me, orderId, "status", { from: (before as any)?.status ?? null, to: status });
+  if ((r as any)?.ok !== false) {
+    await logOrderActivity(me, orderId, "status", { from: (before as any)?.status ?? null, to: status, ...(status === "cancelled" && reason ? { reason } : {}) });
+    // Saved on the order too (supabase-migration-cancel-reason.sql; ignored until it is run).
+    if (status === "cancelled" && reason) await getServerSupabase().from("orders").update({ cancel_reason: reason }).eq("id", orderId);
+  }
   revalidatePath("/admin/orders");
   revalidatePath(`/admin/orders/${orderId}`);
   revalidatePath("/admin/print-station");
@@ -418,13 +427,15 @@ export async function saveOrderInfo(
     postcode: info.postcode?.trim() || null,
     notes: info.notes?.trim() || null,
   };
-  if (info.created_at) {
-    const d = new Date(info.created_at);
-    if (!isNaN(d.getTime())) patch.created_at = d.toISOString();
-  }
-
   const supabase = getServerSupabase();
   const { data: before } = await supabase.from("orders").select("customer_name, customer_phone, customer_email, address_line, area, city, district, postcode, notes, created_at").eq("id", orderId).maybeSingle();
+  // The order time: the edit form shows minutes only, so it changes only when someone moved it
+  // by a minute or more (otherwise every save would cut the seconds and count as an edit).
+  if (info.created_at) {
+    const d = new Date(info.created_at);
+    const old = new Date((before as any)?.created_at ?? 0);
+    if (!isNaN(d.getTime()) && Math.abs(d.getTime() - old.getTime()) >= 60_000) patch.created_at = d.toISOString();
+  }
   const { error } = await supabase.from("orders").update(patch).eq("id", orderId);
   if (error) return { ok: false, error: error.message };
   const changed = changedFields(before ?? {}, patch, ["customer_name", "customer_phone", "customer_email", "address_line", "area", "city", "district", "postcode", "notes", "created_at"]);
@@ -471,7 +482,9 @@ export async function saveOrderItemsAndTotals(
   const total = Math.max(0, subtotal + shipping - disc);
 
   const supabase = getServerSupabase();
-  const { data: before } = await supabase.from("orders").select("order_number, total").eq("id", orderId).maybeSingle();
+  const { data: before } = await supabase.from("orders").select("order_number, total, shipping_fee, discount, order_items(product_name, unit_price, quantity)").eq("id", orderId).maybeSingle();
+  const sig = (list: any[]) => list.map((it) => `${String(it.product_name).trim()}|${Number(it.unit_price)}|${Number(it.quantity)}`).sort().join("\n");
+  const itemsChanged = sig(((before as any)?.order_items ?? []) as any[]) !== sig(clean);
   // Replace items: delete existing, insert the new set.
   const del = await supabase.from("order_items").delete().eq("order_id", orderId);
   if (del.error) return { ok: false, error: del.error.message };
@@ -485,10 +498,13 @@ export async function saveOrderItemsAndTotals(
   if (upd.error) return { ok: false, error: upd.error.message };
 
   const fromTotal = Number((before as any)?.total ?? 0);
-  await logOrderActivity(me, orderId, "edit_items", {
-    from_total: fromTotal, to_total: total, discount: disc, shipping,
-    items: clean.map((it) => `${it.product_name} × ${it.quantity} @ ${it.unit_price}`),
-  });
+  const moneyChanged = fromTotal !== total || Number((before as any)?.shipping_fee ?? 0) !== shipping || Number((before as any)?.discount ?? 0) !== disc;
+  if (itemsChanged || moneyChanged) {
+    await logOrderActivity(me, orderId, "edit_items", {
+      from_total: fromTotal, to_total: total, discount: disc, shipping,
+      items: clean.map((it) => `${it.product_name} × ${it.quantity} @ ${it.unit_price}`),
+    });
+  }
   // A manager lowering the bill → tell the owner.
   if (me.role === "manager" && total < fromTotal) {
     await sendAdminPush({
@@ -882,4 +898,18 @@ export async function labelPrintable(orderId: string) {
   const { data } = await getServerSupabase().from("orders").select("status").eq("id", orderId).maybeSingle();
   const status = (data as any)?.status ?? null;
   return { ok: status === "confirmed", status };
+}
+
+/** A call made by tapping the customer's number (order card, আজকের কাজ). Counts in Admin → Team;
+ *  does not touch the "call attempts" counter. Taps within a minute on the same order count once. */
+export async function logCallClick(orderId: string) {
+  const me = await requireStaff();
+  try {
+    const since = new Date(Date.now() - 60_000).toISOString();
+    const { data } = await getServerSupabase().from("order_activity").select("id")
+      .eq("order_id", orderId).eq("action", "call").eq("actor_email", me.email).gte("created_at", since).limit(1);
+    if (data && data.length) return { ok: true };
+  } catch { /* table missing → just log */ }
+  await logOrderActivity(me, orderId, "call", { via: "number" });
+  return { ok: true };
 }

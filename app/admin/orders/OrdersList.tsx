@@ -9,7 +9,8 @@ import { CarryBeeActions } from "./CarryBeeActions";
 import { CourierRatioChip } from "./CourierRatio";
 import { SourceIcon } from "@/components/admin/SourceIcon";
 import { OrderEditModal } from "./OrderEditModal";
-import { bulkTrashOrders, bulkRestoreOrders, bulkPurgeOrders, logCallAttempt, resetCallAttempts, refreshCarryBeeStatus, updateOrderStatus, resendToCarryBee, checkOrderAddress, checkAddressesBatch, applyAlignedAddress, revertAiAddress } from "./actions";
+import { CancelReasonModal } from "@/components/admin/CancelReasonModal";
+import { bulkTrashOrders, bulkRestoreOrders, bulkPurgeOrders, logCallAttempt, resetCallAttempts, refreshCarryBeeStatus, updateOrderStatus, resendToCarryBee, checkOrderAddress, checkAddressesBatch, applyAlignedAddress, revertAiAddress, logCallClick } from "./actions";
 import { addressText, type AddressCheck } from "@/lib/address-text";
 
 // Soft pastel status pills (matches the storefront's gentle palette).
@@ -24,23 +25,27 @@ const STATUS_META: Record<string, { label: string; icon: string; bg: string; fg:
 };
 const STATUS_ORDER = ["pending", "confirmed", "processing", "shipped", "delivered", "cancelled", "returned"];
 
-function StatusPill({ id, value, compact }: { id: string; value: string; compact?: boolean }) {
+function StatusPill({ id, value, compact, orderNumber }: { id: string; value: string; compact?: boolean; orderNumber?: string }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [current, setCurrent] = useState(value);
   const [pending, start] = useTransition();
   const [err, setErr] = useState<string | null>(null);
+  const [askReason, setAskReason] = useState(false);
   const meta = STATUS_META[current] ?? { label: current, icon: "clock", bg: "var(--a-surface-2)", fg: "var(--a-text)" };
 
-  function pick(next: string) {
+  function pick(next: string, reason?: string) {
+    // Cancelling asks why first.
+    if (next === "cancelled" && reason === undefined) { setOpen(false); setErr(null); setAskReason(true); return; }
     const prev = current;
     setCurrent(next);
     setOpen(false);
     setErr(null);
     start(async () => {
-      const r = await updateOrderStatus(id, next);
+      const r = await updateOrderStatus(id, next, reason);
       // Not confirmed (e.g. CarryBee refused the order) → show why and put the old status back.
       if (!r.ok) { setCurrent(prev); setErr(r.error || "Status change failed."); }
+      else setAskReason(false);
       router.refresh();
     });
   }
@@ -78,6 +83,9 @@ function StatusPill({ id, value, compact }: { id: string; value: string; compact
           </div>
         </>
       )}
+      {askReason && (
+        <CancelReasonModal orderLabel={orderNumber} busy={pending} onCancel={() => setAskReason(false)} onConfirm={(r) => pick("cancelled", r)} />
+      )}
       {err && (
         <div className="absolute left-0 top-9 z-30 w-72 rounded-lg p-2.5 text-xs" style={{ background: "#fdeaea", color: "#b91c1c", boxShadow: "var(--a-shadow-lg)" }}>
           <div className="flex items-start gap-2">
@@ -113,6 +121,7 @@ export interface OrderRow {
   courier_pickup_at?: string | null;
   courier_last_raw?: string | null;
   address_check?: AddressCheck | null; // undefined = column not there yet
+  cancel_reason?: string | null;
   items: { product_name: string; quantity: number; image?: string | null }[];
   courierRatio?: import("@/lib/bdcourier").CourierRatio | null;
   courierCheckedAt?: number | null;
@@ -585,7 +594,7 @@ export function OrdersList({ orders, cbReady, bdcReady, isTrash, canPurge = true
                     <div className="flex items-center gap-x-1.5 gap-y-0.5 flex-wrap min-w-0">
                       <button onClick={() => setEditId(o.id)} className="text-[13px] font-bold hover:underline">{o.order_number}</button>
                       <span title={`Source: ${o.source || "direct"}`} className="inline-flex shrink-0"><SourceIcon source={o.source} size={14} /></span>
-                      {!isTrash && <StatusPill id={o.id} value={o.status} compact />}
+                      {!isTrash && <StatusPill id={o.id} value={o.status} compact orderNumber={o.order_number} />}
                       <span className="text-[10px] font-medium whitespace-nowrap" style={{ color: "var(--a-faint)" }}>· {bdDateTime(o.created_at)}</span>
                       {lastCalled && <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded-full" style={{ background: "#fbf1dd", color: "#a5710f" }}>Last call</span>}
                       {o.is_booked && (o.booked_date && o.booked_date <= new Date(Date.now() + 6 * 3600 * 1000).toISOString().slice(0, 10)
@@ -609,7 +618,7 @@ export function OrdersList({ orders, cbReady, bdcReady, isTrash, canPurge = true
                   {/* Row 2: name + phone on one line */}
                   <div className="text-[12.5px] mt-0.5 truncate">
                     <span className="font-semibold">{o.customer_name}</span>
-                    {o.customer_phone && <a href={telLink(o.customer_phone)} className="ml-1.5 font-semibold tabular-nums" style={{ color: "var(--a-brand)" }}>{toLocalDisplay(o.customer_phone)}</a>}
+                    {o.customer_phone && <a href={telLink(o.customer_phone)} onClick={() => { markCalled(o.id); logCallClick(o.id).catch(() => {}); }} className="ml-1.5 font-semibold tabular-nums" style={{ color: "var(--a-brand)" }}>{toLocalDisplay(o.customer_phone)}</a>}
                   </div>
 
                   {/* Row 3: address · items on one line */}
@@ -620,6 +629,9 @@ export function OrdersList({ orders, cbReady, bdcReady, isTrash, canPurge = true
                     <div className="mt-0.5">
                       <AddressChip order={o} check={checkOf(o)} onEdit={() => setEditId(o.id)} onChecked={(c) => setChecks((prev) => ({ ...prev, [o.id]: c }))} />
                     </div>
+                  )}
+                  {o.status === "cancelled" && o.cancel_reason && (
+                    <p className="mt-1 text-[11px] rounded px-1.5 py-0.5 inline-block truncate max-w-full" style={{ color: "#b91c1c", background: "#fdeaea" }}>ক্যান্সেলের কারণ: {o.cancel_reason}</p>
                   )}
                   {o.notes && o.notes.trim() && (
                     <p className="mt-1 text-[11px] rounded px-1.5 py-0.5 inline-block truncate max-w-full" style={{ color: "#9a6a12", background: "#fdf6e6" }}>{o.notes}</p>
