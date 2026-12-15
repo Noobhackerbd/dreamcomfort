@@ -42,6 +42,7 @@ export function ProductFunnel({
   landingKey,
   theme = "pillow",
   shippingOverride = null,
+  fresh = false,
 }: {
   products: Product[];
   shipping: { inside: number; outside: number };
@@ -62,6 +63,8 @@ export function ProductFunnel({
    * own charge; without it the selected product's charge (then the global value) applies.
    */
   shippingOverride?: AreaFees | null;
+  /** The NEW landing design (white/green, one-per-line picker). false = the original design, unchanged. */
+  fresh?: boolean;
 }) {
   const list = products.map(toFunnel);
   // Seed the selection from the URL (?color=) when it matches a featured
@@ -128,32 +131,40 @@ export function ProductFunnel({
     <section className="grid lg:grid-cols-2 gap-6 pt-1 pb-8 lg:pb-12 items-start max-w-full">
       <div className="lg:sticky lg:top-8 min-w-0">
         <div className={"w-full max-w-full " + (switching ? "opacity-80 transition-opacity duration-200" : "transition-opacity duration-200")}>
-          <HeroSlider images={heroP.images} alt={heroP.name} />
+          <HeroSlider images={heroP.images} alt={heroP.name} priority={!fresh} />
         </div>
 
         {/* Product picker — directly below the hero photo (all screens) */}
         {list.length > 1 && (
           <div id="product-picker" className="mt-4 scroll-mt-24">
             <label className="block text-center text-lg font-bold text-brand-dark mb-3">একটি কালার বেছে নিন 👇</label>
-            {/* One option per line: card with a round check, photo, name, price and a free-delivery tag. */}
-            <div role="radiogroup" aria-label="কালার" className="grid gap-3.5 pt-2">
-              {list.map((x) => (
-                <ProductChip
-                  key={x.id}
-                  p={x}
-                  on={x.id === selectedId}
-                  freeDelivery={
-                    pickShippingFee("inside", { landing: shippingOverride, products: [x.fees], global: shipping }) === 0 &&
-                    pickShippingFee("outside", { landing: shippingOverride, products: [x.fees], global: shipping }) === 0
-                  }
-                  onSelect={() => { setSelectedId(x.id); setHasPicked(true); playSelect(); }}
-                />
-              ))}
-            </div>
+            {fresh ? (
+              /* New design: one option per line — round check, photo, name, price, free-delivery tag. */
+              <div role="radiogroup" aria-label="কালার" className="grid gap-3.5 pt-2">
+                {list.map((x) => (
+                  <ProductChipFresh
+                    key={x.id}
+                    p={x}
+                    on={x.id === selectedId}
+                    freeDelivery={
+                      pickShippingFee("inside", { landing: shippingOverride, products: [x.fees], global: shipping }) === 0 &&
+                      pickShippingFee("outside", { landing: shippingOverride, products: [x.fees], global: shipping }) === 0
+                    }
+                    onSelect={() => { setSelectedId(x.id); setHasPicked(true); playSelect(); }}
+                  />
+                ))}
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                {list.map((x) => (
+                  <ProductChip key={x.id} p={x} on={x.id === selectedId} onSelect={() => { setSelectedId(x.id); setHasPicked(true); playSelect(); }} />
+                ))}
+              </div>
+            )}
             <button
               type="button"
               onClick={() => document.getElementById("order-form")?.scrollIntoView({ behavior: "smooth", block: "center" })}
-              className="dc-cta mt-4 flex w-full items-center justify-center gap-2 px-6 py-3.5 text-base font-bold"
+              className={fresh ? "dc-cta mt-4 flex w-full items-center justify-center gap-2 px-6 py-3.5 text-base font-bold" : "mt-4 flex w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-accent to-accent-dark px-6 py-3.5 text-base font-bold text-white shadow-lg transition hover:scale-[1.02]"}
             >
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5 shrink-0" aria-hidden><circle cx="9" cy="21" r="1" /><circle cx="20" cy="21" r="1" /><path d="M1 1h4l2.7 13.4a2 2 0 0 0 2 1.6h9.7a2 2 0 0 0 2-1.6L23 6H6" /></svg>
               <span className="inline-flex flex-wrap items-center justify-center gap-x-2">
@@ -161,7 +172,7 @@ export function ProductFunnel({
                 {hasDiscount && <span className="text-sm font-normal line-through opacity-75">{taka(p.compare_at_price as number)}</span>}
                 {hasDiscount && <span className="rounded-full bg-white/25 px-2 py-0.5 text-xs font-bold">{off}% ছাড়</span>}
               </span>
-              <span aria-hidden className="dc-cta-arrow">→</span>
+              <span aria-hidden className={fresh ? "dc-cta-arrow" : undefined}>→</span>
             </button>
           </div>
         )}
@@ -185,11 +196,13 @@ export function ProductFunnel({
             ctaText={ctaText}
             landingKey={landingKey}
             theme={theme}
+            fresh={fresh}
           />
         </div>
       </div>
     </section>
     <StickyOrderButton
+      fresh={fresh}
       product={
         hasPicked
           ? {
@@ -204,7 +217,31 @@ export function ProductFunnel({
   );
 }
 
-function ProductChip({ p, on, freeDelivery, onSelect }: { p: FunnelProduct; on: boolean; freeDelivery: boolean; onSelect: () => void }) {
+function ProductChip({ p, on, onSelect }: { p: FunnelProduct; on: boolean; onSelect: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onSelect}
+      className={
+        "flex w-full min-w-0 items-center gap-2 overflow-hidden rounded-2xl border p-2 text-left transition " +
+        (on ? "border-accent ring-4 ring-accent/15 bg-accent-soft" : "border-brand/15 hover:border-brand/40 bg-white")
+      }
+    >
+      {p.images[0] ? (
+        <Image src={p.images[0]} alt={p.name} width={44} height={44} sizes="44px" className="h-11 w-11 shrink-0 rounded-xl object-cover" />
+      ) : (
+        <span className="h-11 w-11 shrink-0 rounded-xl bg-gradient-to-br from-brand-light to-accent-light" />
+      )}
+      <span className="flex-1 min-w-0">
+        <span className="block text-sm font-medium leading-tight line-clamp-2">{p.name}</span>
+        <span className="block text-xs text-accent-dark font-bold">{taka(p.price)}</span>
+      </span>
+    </button>
+  );
+}
+
+/** New-design picker row (used when `fresh`). */
+function ProductChipFresh({ p, on, freeDelivery, onSelect }: { p: FunnelProduct; on: boolean; freeDelivery: boolean; onSelect: () => void }) {
   const hasDiscount = p.compare_at_price != null && p.compare_at_price > p.price;
   return (
     <button

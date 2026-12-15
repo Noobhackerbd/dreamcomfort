@@ -45,11 +45,8 @@ export function trackBrowser(
   eventId?: string
 ) {
   if (typeof window === "undefined") return;
-  // Queue the event in the tiny fbq stub now; the 100+ kB script itself loads after the
-  // page has painted (loadPixelSoon), then sends everything queued with its eventID intact.
-  if (!window.fbq) installPixelStub();
+  if (!window.fbq) loadPixel(); // ensure the pixel exists before we queue an event
   if (!window.fbq) return;
-  loadPixelSoon();
   const method = STANDARD_EVENTS.has(eventName) ? "track" : "trackCustom";
   window.fbq(method, eventName, params ?? {}, eventId ? { eventID: eventId } : undefined);
 }
@@ -131,9 +128,8 @@ export function setAdvancedMatching(u: AdvancedMatchInput) {
   const xid = ensureMatchCookies();
   advancedMatching = { ...advancedMatching, ...add, ...(xid ? { external_id: xid } : {}) };
 
-  if (window.fbq) {
-    window.fbq("init", PIXEL_ID, advancedMatching); // update matching in place (queued until the script loads)
-    loadPixelSoon();
+  if (window.__dcPixelLoaded && window.fbq) {
+    window.fbq("init", PIXEL_ID, advancedMatching); // update matching in place
   } else {
     loadPixel(); // first load will init with advancedMatching merged
   }
@@ -144,59 +140,36 @@ function currentMatching(xid?: string): Record<string, string> {
   return { ...(xid ? { external_id: xid } : {}), ...advancedMatching };
 }
 
-/**
- * The standard fbq stub: queues every call, costs nothing on the network. init + PageView
- * go into the queue straight away, so nothing is lost while the real script is deferred.
- */
-function installPixelStub() {
-  if (typeof window === "undefined" || window.fbq || !PIXEL_ID) return;
+function loadPixel() {
+  if (typeof window === "undefined" || window.__dcPixelLoaded || !PIXEL_ID) return;
+  window.__dcPixelLoaded = true;
   const xid = ensureMatchCookies();
+
   /* eslint-disable */
-  (function (f: any) {
-    const n: any = (f.fbq = function () {
+  (function (f: any, b: any, e: any, v: any, n?: any, t?: any, s?: any) {
+    if (f.fbq) return;
+    n = f.fbq = function () {
       // @ts-ignore
       n.callMethod ? n.callMethod.apply(n, arguments) : n.queue.push(arguments);
-    });
+    };
     if (!f._fbq) f._fbq = n;
     n.push = n;
     n.loaded = !0;
     n.version = "2.0";
     n.queue = [];
-  })(window);
+    t = b.createElement(e);
+    t.async = !0;
+    t.src = v;
+    s = b.getElementsByTagName(e)[0];
+    s.parentNode.insertBefore(t, s);
+  })(window, document, "script", "https://connect.facebook.net/en_US/fbevents.js");
   /* eslint-enable */
+
+  // Advanced matching: send the stable external id (+ any customer info set via
+  // setAdvancedMatching) with every browser event.
   const am = currentMatching(xid);
   window.fbq!("init", PIXEL_ID, Object.keys(am).length ? am : undefined);
   firePageView();
-}
-
-/** Inject fbevents.js now (interaction, page-leave, or the safety timer). */
-function loadPixel() {
-  if (typeof window === "undefined" || window.__dcPixelLoaded || !PIXEL_ID) return;
-  installPixelStub();
-  window.__dcPixelLoaded = true;
-  const t = document.createElement("script");
-  t.async = true;
-  t.src = "https://connect.facebook.net/en_US/fbevents.js";
-  const s0 = document.getElementsByTagName("script")[0];
-  (s0?.parentNode ?? document.head).insertBefore(t, s0 ?? null);
-}
-
-/**
- * An event is waiting in the queue: load the script once the page has finished loading
- * plus ~3.5 s (then when idle), not during first paint. Interaction still loads it
- * immediately via the MetaPixel listeners.
- */
-let pixelSoonScheduled = false;
-function loadPixelSoon() {
-  if (typeof window === "undefined" || window.__dcPixelLoaded || pixelSoonScheduled) return;
-  pixelSoonScheduled = true;
-  const go = () => loadPixel();
-  const whenIdle = () => {
-    const ric = (window as any).requestIdleCallback as undefined | ((cb: () => void, o?: { timeout: number }) => number);
-    setTimeout(() => (ric ? ric(go, { timeout: 2000 }) : go()), 3500);
-  };
-  if (document.readyState === "complete") whenIdle();
-  else window.addEventListener("load", whenIdle, { once: true });
 }
 
 /**

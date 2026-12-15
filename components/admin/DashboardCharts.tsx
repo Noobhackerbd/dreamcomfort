@@ -103,7 +103,7 @@ export function OrdersStatusChart({ data }: { data: DayRow[] }) {
   const counts = data.map((d) => d.count);
   return (
     <ResponsiveContainer width="100%" height={250}>
-      <BarChart data={data} margin={{ top: 6, right: 6, left: -14, bottom: 0 }} barCategoryGap={2}>
+      <BarChart data={data} margin={{ top: 20, right: 6, left: 0, bottom: 0 }} barCategoryGap={2}>
         <CartesianGrid stroke={GRID} vertical={false} />
         <XAxis dataKey="day" tick={<DayTick />} height={30} tickLine={false} axisLine={{ stroke: GRID }} interval={data.length > 16 ? Math.ceil(data.length / 12) : 0} minTickGap={4} />
         <YAxis allowDecimals={false} tick={AXIS} tickLine={false} axisLine={false} width={30} />
@@ -149,7 +149,7 @@ export function RevenueChart({ data }: { data: DayRow[] }) {
   const avg = avgOf(totals);
   return (
     <ResponsiveContainer width="100%" height={230}>
-      <AreaChart data={data} margin={{ top: 16, right: 6, left: -6, bottom: 0 }}>
+      <AreaChart data={data} margin={{ top: 16, right: 6, left: 0, bottom: 0 }}>
         <defs>
           <linearGradient id="dc-rev" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stopColor="#3E9BD1" stopOpacity={0.35} />
@@ -194,7 +194,7 @@ export function VisitorsByHourChart({ data, peakHour }: { data: { hour: number; 
   const hasOrders = data.some((d) => (d.orders ?? 0) > 0);
   return (
     <ResponsiveContainer width="100%" height={230}>
-      <ComposedChart data={data} margin={{ top: 16, right: 6, left: -14, bottom: 0 }} barCategoryGap={2}>
+      <ComposedChart data={data} margin={{ top: 16, right: 6, left: 0, bottom: 0 }} barCategoryGap={2}>
         <CartesianGrid stroke={GRID} vertical={false} />
         <XAxis dataKey="hour" tickFormatter={hourAmPm} tick={AXIS} tickLine={false} axisLine={{ stroke: GRID }} interval={2} />
         <YAxis yAxisId="v" allowDecimals={false} tick={AXIS} tickLine={false} axisLine={false} width={30} tickFormatter={compact} />
@@ -232,7 +232,7 @@ export function VisitorsByHourChart({ data, peakHour }: { data: { hour: number; 
 export function VisitsVsPurchasesChart({ data }: { data: VisitPurchaseRow[] }) {
   return (
     <ResponsiveContainer width="100%" height={230}>
-      <AreaChart data={data} margin={{ top: 16, right: 6, left: -14, bottom: 0 }}>
+      <AreaChart data={data} margin={{ top: 16, right: 6, left: 0, bottom: 0 }}>
         <defs>
           <linearGradient id="dc-vp-vis" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stopColor="#E77BA6" stopOpacity={0.28} />
@@ -275,7 +275,7 @@ export function VisitorsChart({ data }: { data: VisitRow[] }) {
   const avg = avgOf(vis);
   return (
     <ResponsiveContainer width="100%" height={210}>
-      <AreaChart data={data} margin={{ top: 16, right: 6, left: -14, bottom: 0 }}>
+      <AreaChart data={data} margin={{ top: 16, right: 6, left: 0, bottom: 0 }}>
         <defs>
           <linearGradient id="dc-vis" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stopColor="#E77BA6" stopOpacity={0.35} />

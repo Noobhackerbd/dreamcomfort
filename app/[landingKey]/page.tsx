@@ -7,7 +7,7 @@
 // rewritten by middleware.ts to /landing2/c/slug (also cached); visible URL unchanged.
 import { notFound } from "next/navigation";
 import { getLandingVariantPage, getLandingVariants } from "@/lib/landing";
-import { LandingScreen } from "@/components/funnel/LandingScreen";
+import { PillowLanding } from "@/components/funnel/PillowLanding";
 import { BeeLandingScreen } from "@/components/funnel/BeeLandingScreen";
 
 export const revalidate = 60;
@@ -26,5 +26,5 @@ export default async function LandingVariantPage({ params }: { params: { landing
   const page = await getLandingVariantPage(params.landingKey);
   if (!page) notFound();
   if (page.variant.theme === "bee") return <BeeLandingScreen config={page.config} />;
-  return <LandingScreen config={page.config} />;
+  return <PillowLanding config={page.config} />;
 }

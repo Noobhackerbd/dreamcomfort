@@ -11,8 +11,11 @@ import { playConfirm } from "@/lib/sound";
  */
 export function StickyOrderButton({
   product,
+  fresh = false,
 }: {
   product?: { priceText: string; compareText: string | null; offText: string | null };
+  /** New landing design (green pill). false = original design, unchanged. */
+  fresh?: boolean;
 }) {
   const [formInView, setFormInView] = useState(false);
 
@@ -75,7 +78,7 @@ export function StickyOrderButton({
     <button
       type="button"
       onClick={onClick}
-      className="lg:hidden fixed bottom-4 inset-x-3 z-50 flex items-center justify-center gap-2 dc-cta px-6 py-4 text-base font-bold"
+      className={fresh ? "lg:hidden fixed bottom-4 inset-x-3 z-50 flex items-center justify-center gap-2 dc-cta px-6 py-4 text-base font-bold" : "lg:hidden fixed bottom-4 inset-x-3 z-50 flex items-center justify-center gap-2 rounded-full bg-gradient-to-r from-accent to-accent-dark px-6 py-4 text-base font-bold text-white shadow-cta transition hover:scale-[1.01] active:translate-y-px"}
     >
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5 shrink-0" aria-hidden><circle cx="9" cy="21" r="1" /><circle cx="20" cy="21" r="1" /><path d="M1 1h4l2.7 13.4a2 2 0 0 0 2 1.6h9.7a2 2 0 0 0 2-1.6L23 6H6" /></svg>
       <span className="inline-flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5">
@@ -83,7 +86,7 @@ export function StickyOrderButton({
         {product?.compareText && <span className="text-sm font-normal line-through opacity-75">{product.compareText}</span>}
         {product?.offText && <span className="rounded-full bg-white/25 px-2 py-0.5 text-xs font-bold">{product.offText}</span>}
       </span>
-      <span aria-hidden className="dc-cta-arrow">→</span>
+      <span aria-hidden className={fresh ? "dc-cta-arrow" : undefined}>→</span>
     </button>
   );
 }

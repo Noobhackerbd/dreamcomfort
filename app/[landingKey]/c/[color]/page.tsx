@@ -2,7 +2,7 @@
 // Shoppers never see this path: middleware.ts rewrites /<variant>?color=… here.
 import { notFound } from "next/navigation";
 import { getLandingVariantPage } from "@/lib/landing";
-import { LandingScreen } from "@/components/funnel/LandingScreen";
+import { PillowLanding } from "@/components/funnel/PillowLanding";
 import { BeeLandingScreen } from "@/components/funnel/BeeLandingScreen";
 
 export const revalidate = 60;
@@ -17,5 +17,5 @@ export default async function LandingVariantColorPage({ params }: { params: { la
   if (!page) notFound();
   const searchParams = { color: decodeURIComponent(params.color) };
   if (page.variant.theme === "bee") return <BeeLandingScreen config={page.config} searchParams={searchParams} />;
-  return <LandingScreen config={page.config} searchParams={searchParams} />;
+  return <PillowLanding config={page.config} searchParams={searchParams} />;
 }

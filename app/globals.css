@@ -10,7 +10,8 @@ html:not([data-lang="en"]) [data-l="en"] { display: none !important; }
 
 :root {
   /* Clean modern off-white — soft, premium, works with the brand blue + pink.
-     (Landing pages use their own background via body.dc-landing below — white by default.) */
+     (The original landing design keeps its cream via body.dc-landing below; the new
+     design — .dc-theme-fresh — sets white.) */
   --background: #f7f6f4;
   --foreground: #35313c;
 
@@ -27,7 +28,7 @@ html:not([data-lang="en"]) [data-l="en"] { display: none !important; }
   --c-accent-dark: 222 102 153;  /* #DE6699 */
   --c-accent-light: 251 217 231; /* #FBD9E7 */
   --c-accent-soft: 253 237 243;  /* #FDEDF3 */
-  --dc-landing-bg: #ffffff;      /* landing pages: plain white */
+  --dc-landing-bg: #fbf3ea;      /* original landing design: cream */
 }
 
 /* ---- Honey-bee theme: baby head-protector landing ----
@@ -117,9 +118,9 @@ body.dc-motion .dc-cta-arrow { animation: dc-cta-nudge 1.4s ease-in-out infinite
 /* Fresh landings carry their own compact footer (LandingFooter); hide the store footer. */
 body:has(.dc-theme-fresh) footer.dc-site-footer { display: none; }
 
-/* Landing pages: white by default; a theme (e.g. bee) can set its own. */
+/* Landing pages: cream (original design); a theme (fresh = white, bee) sets its own. */
 body.dc-landing {
-  background: var(--dc-landing-bg, #ffffff);
+  background: var(--dc-landing-bg, #fbf3ea);
 }
 
 /* Tasteful entrance animation — content settles in, never parked hidden. */

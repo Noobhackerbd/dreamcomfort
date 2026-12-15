@@ -5,11 +5,11 @@
 // Speed: served from the edge cache. /landing?color=slug is rewritten by middleware.ts
 // to /landing/c/slug (also cached) — the visible URL, fbclid and Pixel/CAPI are unchanged.
 import { getLandingConfig } from "@/lib/landing";
-import { LandingScreen } from "@/components/funnel/LandingScreen";
+import { PillowLanding } from "@/components/funnel/PillowLanding";
 
 export const revalidate = 60;
 
 export default async function LandingPage() {
   const config = await getLandingConfig();
-  return <LandingScreen config={config} />;
+  return <PillowLanding config={config} />;
 }

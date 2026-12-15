@@ -265,3 +265,16 @@ export async function getWorkerPin(): Promise<string> {
   const s = await readSetting<{ pin: string }>("worker_panel", { pin: process.env.WORKER_PANEL_PIN || "" });
   return (s.pin || "").trim();
 }
+
+/** Landing design switch (Admin → Landing → Design): "new" = LandingScreenFresh, "old" = the
+ *  original LandingScreen. Default "new". `history` = when it was switched (for comparing
+ *  the two periods in Analytics). */
+export type LandingDesign = "new" | "old";
+export interface LandingDesignSetting { design: LandingDesign; history: { design: LandingDesign; at: string }[] }
+export async function getLandingDesign(): Promise<LandingDesignSetting> {
+  const s = await readSetting<{ design?: string; history?: unknown }>("landing_design", { design: "new", history: [] });
+  const history = Array.isArray(s.history)
+    ? (s.history as any[]).filter((h) => h && (h.design === "new" || h.design === "old") && typeof h.at === "string").map((h) => ({ design: h.design as LandingDesign, at: h.at as string }))
+    : [];
+  return { design: s.design === "old" ? "old" : "new", history };
+}

@@ -9,6 +9,8 @@ import { LiveVisitors } from "@/components/admin/LiveVisitors";
 import { RangeTabs } from "@/components/admin/RangeTabs";
 import { OrdersStatusChart, RevenueChart, VisitorsByHourChart, VisitsVsPurchasesChart } from "@/components/admin/DashboardCharts";
 import { SourceIcon, normalizeSource, SOURCE_LABEL, type SourceKind } from "@/components/admin/SourceIcon";
+// The daily score (cachedScores) looks at ~4 weeks of data — cached 5 minutes, not redone on every 30-second auto-refresh.
+import { fetchOrders, visitStats, cachedScores, grade, type DayScore } from "@/lib/analytics";
 
 export const dynamic = "force-dynamic";
 
@@ -30,6 +32,7 @@ async function getStats(rangeDays: number, cFrom?: string, cTo?: string) {
   const todayStartMs = new Date(`${todayKey()}T00:00:00+06:00`).getTime();
   let winStartMs: number, winEndMs: number, prevStartMs: number, prevEndMs: number;
   const custom = !!(cFrom && cTo && isoRe.test(cFrom) && isoRe.test(cTo));
+  if (custom && cFrom! > cTo!) [cFrom, cTo] = [cTo, cFrom];
   if (custom) {
     winStartMs = new Date(`${cFrom}T00:00:00+06:00`).getTime();
     winEndMs = Math.min(now, new Date(`${cTo}T23:59:59.999+06:00`).getTime());
@@ -60,21 +63,6 @@ async function getStats(rangeDays: number, cFrom?: string, cTo?: string) {
   const chartStart = new Date(chartStartMs).toISOString();
   const ordersFetchStart = new Date(Math.min(prevStartMs, chartStartMs)).toISOString();
 
-  // Fetch visit rows in the window (capped so a very busy site can't stall the page).
-  async function fetchAllVisits(sinceIso: string): Promise<any[]> {
-    const out: any[] = [];
-    const pageSize = 1000;
-    const MAX_PAGES = 40; // ~40k visits max scanned per load
-    for (let p = 0; p < MAX_PAGES; p++) {
-      const from = p * pageSize;
-      const { data, error } = await supabase.from("page_visits").select("visitor_id, created_at").gte("created_at", sinceIso).order("created_at", { ascending: false }).range(from, from + pageSize - 1);
-      if (error || !data || data.length === 0) break;
-      out.push(...data);
-      if (data.length < pageSize) break;
-    }
-    return out;
-  }
-
   const delProbe = await supabase.from("orders").select("deleted_at").limit(1);
   const hasTrash = !(delProbe.error && (delProbe.error as any).code === "42703");
   const srcProbe = await supabase.from("orders").select("source").limit(1);
@@ -86,21 +74,26 @@ async function getStats(rangeDays: number, cFrom?: string, cTo?: string) {
   let todayItemsQuery: any = supabase.from("order_items").select("order_id, product_id, product_name, quantity, unit_price, products(images), orders!inner(created_at)").gte("orders.created_at", todayStartUtc);
   if (hasTrash) todayItemsQuery = todayItemsQuery.is("orders.deleted_at", null);
 
-  const [productsRes, ordersRes, pendingRes, twoWinRes, recentRes, lowStockRes, itemsRes, abandonedRes, bookedRes, visitsRes, prevVisitsRes, todayItemsRes, resetRes] =
+  const [productsRes, ordersRes, pendingRes, twoRows, recentRes, lowStockRes, itemsRes, abandonedRes, bookedRes, visitWins, todayItemsRes, resetRes, scores] =
     await Promise.all([
       supabase.from("products").select("id", { count: "exact", head: true }),
       ordersLive("id", { count: "exact", head: true }),
       ordersLive("id", { count: "exact", head: true }).eq("status", "pending"),
-      ordersLive("total, created_at, status, area, city, district" + (hasSource ? ", source" : "")).gte("created_at", ordersFetchStart),
+      fetchOrders("id, total, created_at, status, area, city, district" + (hasSource ? ", source" : ""), ordersFetchStart, new Date(winEndMs + 1).toISOString()),
       ordersLive("id, order_number, customer_name, total, status, created_at").order("created_at", { ascending: false }).limit(8),
       supabase.from("products").select("id, name_bn, name_en, stock").lte("stock", 5).order("stock", { ascending: true }).limit(8),
       topItemsQuery,
       supabase.from("abandoned_carts").select("id", { count: "exact", head: true }).eq("status", "abandoned"),
       ordersLive("id, order_number, customer_name, customer_phone, booked_date, total, status").eq("is_booked", true).not("booked_date", "is", null).not("status", "in", "(delivered,cancelled,returned)").order("booked_date", { ascending: true }).limit(60),
-      fetchAllVisits(chartStart),
-      supabase.from("page_visits").select("visitor_id", { count: "exact", head: true }).gte("created_at", prevStart).lt("created_at", prevEnd),
+      // Unique visitors: [0] daily chart window, [1] selected window (+ hours), [2] previous window.
+      visitStats([
+        { from: chartStart, to: new Date(winEndMs + 1).toISOString() },
+        { from: winStart, to: new Date(winEndMs + 1).toISOString() },
+        { from: prevStart, to: prevEnd },
+      ]),
       todayItemsQuery,
       supabase.from("settings").select("value").eq("key", "dashboard_daily_reset").maybeSingle(),
+      cachedScores().catch(() => []),
     ]);
 
   const resetAt = (resetRes as any)?.data?.value?.at as string | undefined;
@@ -110,7 +103,7 @@ async function getStats(rangeDays: number, cFrom?: string, cTo?: string) {
     ? (() => { const iso = new Date(new Date(resetAt).getTime() + DHAKA_OFFSET_MS).toISOString(); const hm = iso.slice(11, 16); return iso.slice(0, 10) === todayKey() ? `today ${hm}` : `${iso.slice(8, 10)}/${iso.slice(5, 7)} ${hm}`; })()
     : null;
 
-  const two = (twoWinRes.data ?? []) as any[];
+  const two = twoRows as any[];
   const cur = two.filter((o) => o.created_at >= winStart && o.created_at <= winEnd);
   const prev = two.filter((o) => o.created_at >= prevStart && o.created_at < prevEnd);
 
@@ -156,23 +149,10 @@ async function getStats(rangeDays: number, cFrom?: string, cTo?: string) {
   const deliverySuccessRate = delivered + returned > 0 ? Math.round((delivered / (delivered + returned)) * 100) : 0;
   const aov = confirmed ? Math.round(salesConfirmed / confirmed) : 0;
 
-  const visitDays = new Map<string, Set<string>>();
-  const allVisitors = new Set<string>();
-  for (const v of (visitsRes ?? []) as any[]) {
-    if (v.created_at > winEnd) continue;
-    const id = v.visitor_id || v.created_at;
-    const key = dhakaDayKey(v.created_at);
-    // Chart buckets span the wider (≥7 day) window…
-    if (buckets.has(key)) {
-      if (!visitDays.has(key)) visitDays.set(key, new Set());
-      visitDays.get(key)!.add(id);
-    }
-    // …but the visitor STAT stays scoped to the selected window.
-    if (v.created_at >= winStart) allVisitors.add(id);
-  }
-  const visitorsChart = chart.map((c) => ({ day: c.day, visitors: visitDays.get(c.day)?.size ?? 0 }));
-  // Visits vs purchases — daily unique visitors against confirmed-count orders.
-  const visitsVsPurchases = chart.map((c) => ({ day: c.day, visitors: visitDays.get(c.day)?.size ?? 0, orders: c.count }));
+  const [chartVisits, winVisits, prevVisits] = visitWins;
+  const visitorsChart = chart.map((c) => ({ day: c.day, visitors: chartVisits.byDay[c.day] ?? 0 }));
+  // Visits vs purchases — daily unique visitors against orders placed.
+  const visitsVsPurchases = chart.map((c) => ({ day: c.day, visitors: chartVisits.byDay[c.day] ?? 0, orders: c.count }));
 
   // Traffic-source breakdown over the current window.
   const sourceCounts: Record<SourceKind, number> = { tiktok: 0, facebook: 0, google: 0, whatsapp: 0, messenger: 0, phone: 0, direct: 0, other: 0 };
@@ -183,19 +163,19 @@ async function getStats(rangeDays: number, cFrom?: string, cTo?: string) {
   const sources = SRC_ORDER
     .filter((k) => ["tiktok", "facebook", "google", "direct", "other"].includes(k) || sourceCounts[k] > 0)
     .map((k) => ({ kind: k, label: SOURCE_LABEL[k], count: sourceCounts[k] }));
-  const todayVisitors = visitDays.get(today)?.size ?? 0;
-  const visitorsCur = allVisitors.size;
-  const visitorsPrev = prevVisitsRes.count ?? 0;
+  const todayVisitors = chartVisits.byDay[today] ?? 0;
+  const visitorsCur = winVisits.unique;
+  const visitorsPrev = prevVisits.unique;
   const visitorsDelta = visitorsPrev > 0 ? Math.round(((visitorsCur - visitorsPrev) / visitorsPrev) * 100) : visitorsCur > 0 ? 100 : 0;
   const conversion = visitorsCur ? Math.round((total / visitorsCur) * 1000) / 10 : 0;
+  const visitorsPrevConv = visitorsPrev ? (prev.length / visitorsPrev) * 100 : 0;
+  const conversionDelta = visitorsPrevConv > 0 ? Math.round(((conversion - visitorsPrevConv) / visitorsPrevConv) * 100) : 0;
+  // Return rate = returned / (delivered + returned) — only orders whose parcel outcome is final.
+  const returnRate = delivered + returned > 0 ? Math.round((returned / (delivered + returned)) * 100) : 0;
 
   // "Visitors by time of day" reflects the SELECTED range only (Today = today's hourly
   // pattern), unlike the daily trend charts which always span ≥7 days.
-  const hourCounts = new Array(24).fill(0);
-  for (const v of (visitsRes ?? []) as any[]) {
-    if (v.created_at > winEnd || v.created_at < winStart) continue;
-    hourCounts[new Date(new Date(v.created_at).getTime() + DHAKA_OFFSET_MS).getUTCHours()] += 1;
-  }
+  const hourCounts = winVisits.byHour;
   // Orders per hour over the same selected window → overlaid on the visitors chart.
   const hourOrders = new Array(24).fill(0);
   for (const o of cur) {
@@ -246,7 +226,8 @@ async function getStats(rangeDays: number, cFrom?: string, cTo?: string) {
     rangeDays, custom, resetTimeLabel, resetActive, todayProducts,
     products: productsRes.count ?? 0, orders: ordersRes.count ?? 0, pending: pendingRes.count ?? 0, abandoned: abandonedRes.count ?? 0,
     revenueCur, revenueDelta, ordersDelta, total, confirmed, delivered, cancelled, confirmRate, cancelRate, deliveryRate: deliverySuccessRate, salesConfirmed, aov,
-    todayOrders: todayOrders.length, todayRevenue, todayVisitors, visitorsCur, visitorsDelta, conversion,
+    todayOrders: todayOrders.length, todayRevenue, todayVisitors, visitorsCur, visitorsDelta, conversion, conversionDelta, returnRate, returned,
+    scores: (scores ?? []) as DayScore[],
     hourly, peakHour, peakLabel, peakVisits, bookedSoon, visitorsChart, visitsVsPurchases, sources, chart, topProducts, topAreas,
     recent: (recentRes.data ?? []) as any[], lowStock: (lowStockRes.data ?? []) as any[],
   };
@@ -287,7 +268,33 @@ function StatCard({ icon, iconBg, iconFg, num, label, delta, deltaSuffix, badge,
   return href ? <a href={href} className={cls} style={style}>{inner}</a> : <div className={cls} style={style}>{inner}</div>;
 }
 
-function Meter({ label, pct, icon, fg, bg, track }: { label: string; pct: number; icon: string; fg: string; bg: string; track: string }) {
+/** Today's 0–100 score with the last 14 days as small bars; links to the full Analytics page. */
+function ScoreStrip({ scores }: { scores: { day: string; score: number; partial: boolean; parts: { label: string; got: number; max: number }[] }[] }) {
+  if (!scores?.length) return null;
+  const t = scores[scores.length - 1];
+  const g = grade(t.score);
+  const weakest = [...t.parts].sort((a, b) => a.got / a.max - b.got / b.max)[0];
+  return (
+    <a href="/admin/analytics" className="dc-card p-4 mb-4 flex items-center gap-4 hover:opacity-95" aria-label="Open analytics">
+      <div className="shrink-0 h-16 w-16 rounded-2xl flex flex-col items-center justify-center" style={{ background: g.soft, color: g.color }}>
+        <span className="text-[26px] font-extrabold leading-none tabular-nums">{t.score}</span>
+        <span className="text-[10px] font-bold mt-0.5">/100</span>
+      </div>
+      <div className="min-w-0 flex-1">
+        <p className="text-[13px] font-bold">আজকের স্কোর · <span style={{ color: g.color }}>{g.label}</span></p>
+        <p className="text-[12px] dc-muted truncate">সবচেয়ে দুর্বল: {weakest.label} ({Math.round(weakest.got)}/{weakest.max}) · বিস্তারিত Analytics-এ →</p>
+        <div className="mt-2 flex items-end gap-[3px] h-7" aria-hidden>
+          {scores.map((s) => (
+            <span key={s.day} title={`${s.day}: ${s.score}`} className="flex-1 rounded-sm" style={{ height: `${Math.max(8, s.score)}%`, background: grade(s.score).color, opacity: s.partial ? 1 : 0.55 }} />
+          ))}
+        </div>
+      </div>
+    </a>
+  );
+}
+
+function Meter({ label, pct, icon, fg, bg, track, scale = 100 }: { label: string; pct: number; icon: string; fg: string; bg: string; track: string; scale?: number }) {
+  // `scale` = the value that fills the bar (100 for rates; 5 for conversion, where 5% is excellent).
   return (
     <div className="dc-card p-4">
       <div className="flex items-center justify-between gap-2">
@@ -295,7 +302,7 @@ function Meter({ label, pct, icon, fg, bg, track }: { label: string; pct: number
         <p className="text-2xl font-extrabold font-display tabular-nums" style={{ color: fg }}>{pct}%</p>
       </div>
       <p className="text-[12px] dc-muted mt-2 mb-2">{label}</p>
-      <div className="h-2 rounded-full overflow-hidden" style={{ background: track }}><div className="h-full rounded-full" style={{ width: `${Math.min(100, pct)}%`, background: fg }} /></div>
+      <div className="h-2 rounded-full overflow-hidden" style={{ background: track }}><div className="h-full rounded-full" style={{ width: `${Math.min(100, (pct / scale) * 100)}%`, background: fg }} /></div>
     </div>
   );
 }
@@ -316,7 +323,7 @@ function greeting(): string {
 }
 
 export default async function AdminDashboard({ searchParams }: { searchParams?: { range?: string; from?: string; to?: string } }) {
-  const custom = !!(searchParams?.from && searchParams?.to);
+  const custom = !!(searchParams?.from && searchParams?.to && isoRe.test(searchParams.from) && isoRe.test(searchParams.to));
   const rangeDays = custom ? 30 : [1, 7, 30].includes(Number(searchParams?.range)) ? Number(searchParams?.range) : 1;
   const stats = await getStats(rangeDays, searchParams?.from, searchParams?.to);
   const activeTab = (custom ? "custom" : String(rangeDays)) as "1" | "7" | "30" | "custom";
@@ -347,6 +354,8 @@ export default async function AdminDashboard({ searchParams }: { searchParams?: 
       <LiveVisitors />
 
       <RangeTabs active={activeTab} from={searchParams?.from} to={searchParams?.to} />
+
+      <ScoreStrip scores={stats.scores} />
 
       {/* KPI grid */}
       <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-2.5 sm:gap-3">
@@ -396,9 +405,11 @@ export default async function AdminDashboard({ searchParams }: { searchParams?: 
       </div>
 
       {/* Rates */}
-      <div className="mt-4 grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+      <div className="mt-4 grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-2.5 sm:gap-3">
+        <Meter label="Conversion (orders ÷ visitors)" pct={stats.conversion} icon="target" fg="#6d5ae6" bg="#efeafc" track="#efeafc" scale={5} />
         <Meter label="Confirm rate" pct={stats.confirmRate} icon="check" fg="#16a34a" bg="#e7f6ec" track="#e7f6ec" />
-        <Meter label="Delivery rate" pct={stats.deliveryRate} icon="truck" fg="#2f80b4" bg="#e6f4fb" track="#e6f4fb" />
+        <Meter label="Delivery success" pct={stats.deliveryRate} icon="truck" fg="#2f80b4" bg="#e6f4fb" track="#e6f4fb" />
+        <Meter label={`Return rate (${stats.returned} returned)`} pct={stats.returnRate} icon="refresh" fg="#ea580c" bg="#fdeede" track="#fdeede" />
         <Meter label="Cancel rate" pct={stats.cancelRate} icon="close" fg="#dc2626" bg="#fdeaea" track="#fdeaea" />
         <StatCard icon="tag" iconBg="#f0e9fc" iconFg="#7c3aed" num={taka(stats.aov)} label="Avg order (AOV)" />
       </div>

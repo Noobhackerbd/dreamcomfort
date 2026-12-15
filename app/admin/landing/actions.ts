@@ -84,3 +84,22 @@ export async function saveLandingVariants(
   clean.forEach((v) => { revalidatePath("/" + v.key); revalidatePath(`/${v.key}/c/[color]`, "page"); });
   return { ok: true, keys: clean.map((v) => v.key) };
 }
+
+/** Switch the pregnancy-pillow landing design (new ↔ original). Keeps a short history of
+ *  switches so the two periods can be compared in Analytics. */
+export async function saveLandingDesign(design: "new" | "old") {
+  await requireAdmin();
+  if (design !== "new" && design !== "old") return { ok: false, error: "ভুল ডিজাইন।" };
+  try {
+    const { getLandingDesign } = await import("@/lib/settings");
+    const cur = await getLandingDesign();
+    if (cur.design === design && cur.history.length) return { ok: true };
+    const history = [...cur.history, { design, at: new Date().toISOString() }].slice(-20);
+    await saveSetting("landing_design", { design, history });
+  } catch (e: any) {
+    return { ok: false, error: e?.message ?? "সেভ ব্যর্থ হয়েছে।" };
+  }
+  revalidatePath("/", "layout"); // purge every cached landing page
+  revalidatePath("/admin/landing");
+  return { ok: true };
+}

@@ -2,15 +2,18 @@ import { getServerSupabase } from "@/lib/supabase/server";
 import { getLandingConfig, getLandingVariants } from "@/lib/landing";
 import { LandingEditor } from "./LandingEditor";
 import { LandingVariants } from "./LandingVariants";
+import { DesignSwitch } from "./DesignSwitch";
+import { getLandingDesign } from "@/lib/settings";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminLanding() {
   const supabase = getServerSupabase();
-  const [config, variants, { data: products }] = await Promise.all([
+  const [config, variants, { data: products }, design] = await Promise.all([
     getLandingConfig(),
     getLandingVariants(),
     supabase.from("products").select("slug, name_bn, name_en, price, images").eq("is_active", true).order("created_at", { ascending: false }),
+    getLandingDesign(),
   ]);
 
   const opts = (products ?? []).map((p: any) => ({
@@ -24,6 +27,7 @@ export default async function AdminLanding() {
     <div>
       <h1 className="text-2xl font-bold mb-1">Landing page</h1>
       <p className="text-sm dc-muted mb-5">Edit the homepage single-product landing funnel.</p>
+      <DesignSwitch initial={design.design} history={design.history} />
       <LandingEditor initial={config} products={opts} />
 
       <div className="mt-8 pt-8" style={{ borderTop: "1px solid var(--a-border)" }}>

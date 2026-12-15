@@ -93,6 +93,7 @@ const ADMIN_CSS = `
 
 const NAV = [
   { href: "/admin", label: "Dashboard", icon: "dashboard" },
+  { href: "/admin/analytics", label: "Analytics", icon: "trend" },
   { href: "/admin/home", label: "Home Page", icon: "image" },
   { href: "/admin/landing", label: "Landing (funnel)", icon: "landing" },
   { href: "/admin/products", label: "Products", icon: "products" },

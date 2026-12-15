@@ -11,9 +11,8 @@ import { getMetaSettings, getStoreSettings, getTikTokSettings, getNavIcons, getP
 // Latin/numbers, Anek Bangla for Bangla. Fixed files rather than next/font/google, which
 // re-downloads from Google on every build — a changed Google response once left the page's
 // font class and its CSS out of step and the whole site fell back to Times.
-// No font is preloaded: every face swaps in from a metric-matched fallback (no layout
-// shift), and the landing pages use only Hind Siliguri, so a global Jakarta preload was
-// 27 kB of wasted high-priority download there, competing with the hero image.
+// Only the small Latin Jakarta file is preloaded; Anek Bangla (~156 KB) swaps in after
+// first paint from its metric-matched fallback, as before.
 import { Header } from "@/components/Header";
 import { HideOnAdmin, HeaderGate, SiteMain } from "@/components/SiteChrome";
 import { STORE, STORE_NAME } from "@/lib/config";
@@ -71,6 +70,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   return (
     <html lang="bn" suppressHydrationWarning>
       <head>
+        <link rel="preload" href="/fonts/jakarta-latin-52d04440.woff2" as="font" type="font/woff2" crossOrigin="" />
         {/* Pick the language BEFORE first paint (no flash, no server cookie read → pages
             stay cacheable at the edge). Default = Bengali. */}
         <script dangerouslySetInnerHTML={{ __html: `(function(){try{var m=document.cookie.match(/(?:^|; )${LANG_COOKIE}=(en|bn)/);var l=m?m[1]:"bn";var d=document.documentElement;d.setAttribute("data-lang",l);d.lang=l;}catch(e){}})();` }} />
@@ -94,7 +94,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             <div className="col-span-2 md:col-span-1">
               <a href="/" className="inline-flex items-center" aria-label={STORE_NAME}>
                 <span className="font-display text-lg font-extrabold tracking-wide whitespace-nowrap">
-                  <span className="text-[#2F90CC]">DREAM</span> <span className="text-[#F0A0C0]">COMFORT</span>
+                  <span className="text-brand">DREAM</span> <span className="text-accent">COMFORT</span>
                 </span>
               </a>
               <p className="mt-2.5 text-gray-500 leading-relaxed max-w-[260px]">{STORE.tagline}</p>
