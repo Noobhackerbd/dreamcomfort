@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { playPop } from "@/lib/sound";
 
 /** Auto-advancing image slideshow with manual controls (arrows, dots, swipe) + sound. */
-export function HeroSlider({ images, alt }: { images: string[]; alt: string }) {
+export function HeroSlider({ images, alt, priority = false }: { images: string[]; alt: string; /** preload the first slide — only when it is above the fold */ priority?: boolean }) {
   const [i, setI] = useState(0);
   const has = images.length > 0;
   const many = images.length > 1;
@@ -58,7 +58,7 @@ export function HeroSlider({ images, alt }: { images: string[]; alt: string }) {
                 src={src}
                 alt={alt}
                 fill
-                priority={idx === 0}
+                priority={priority && idx === 0}
                 quality={62}
                 sizes="(max-width: 768px) 94vw, 520px"
                 draggable={false}

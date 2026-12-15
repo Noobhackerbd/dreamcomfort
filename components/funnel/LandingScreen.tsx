@@ -189,7 +189,7 @@ export async function LandingScreen({
         <p className="mt-2.5 text-[15px] text-slate-600">আরামদায়ক ঘুম, সুস্থ মা ও সুস্থ শিশুর জন্য</p>
 
         <div className="mt-4 overflow-hidden rounded-xl ring-1 ring-slate-200">
-          <Image src="/hero-pillow.jpg" alt="ড্রিম কমফোর্ট প্রেগনেন্সি পিলো" width={1000} height={760} priority sizes="(min-width: 768px) 1px, 100vw" className="h-auto w-full" />
+          <Image src="/hero-pillow-v2.jpg" alt="ড্রিম কমফোর্ট প্রেগনেন্সি পিলো" width={1200} height={883} priority sizes="(min-width: 768px) 1px, 100vw" className="h-auto w-full" />
         </div>
 
         <div className="mt-5 grid grid-cols-4 gap-2">
@@ -202,7 +202,7 @@ export async function LandingScreen({
         </div>
 
         <div className="mt-5 flex flex-col gap-2.5">
-          <a href="#order-form" className="dc-cta flex items-center justify-center gap-2 px-6 py-3.5 text-base font-bold">
+          <a href="#order-form" className="dc-cta dc-cta-rose flex items-center justify-center gap-2 px-6 py-3.5 text-base font-bold">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5" aria-hidden><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.7 13.4a2 2 0 0 0 2 1.6h9.7a2 2 0 0 0 2-1.6L23 6H6"/></svg>
             এখনই অর্ডার করুন <span aria-hidden className="dc-cta-arrow">→</span>
           </a>
@@ -275,7 +275,7 @@ export async function LandingScreen({
         <Reveal delay={120}>
           <section className="mt-6 grid items-center gap-6 rounded-[1.75rem] bg-white p-4 ring-1 ring-slate-200 sm:p-6 md:grid-cols-2">
             <div className="relative">
-              <Image src="/dc-why.jpg" alt="ড্রিম কমফোর্ট প্রেগনেন্সি পিলো সেট" width={1024} height={1024} sizes="(max-width: 768px) 100vw, 50vw" className="w-full rounded-[1.4rem] object-cover shadow-md" />
+              <Image src="/dc-why-v2.jpg" alt="ড্রিম কমফোর্ট প্রেগনেন্সি পিলো সেট" width={1024} height={1024} sizes="(max-width: 768px) 100vw, 50vw" className="w-full rounded-[1.4rem] object-cover shadow-md" />
               <div className="absolute right-3 top-3 grid h-16 w-16 place-items-center rounded-full bg-brand-dark text-center text-white shadow-lg ring-2 ring-white/70 sm:h-20 sm:w-20">
                 <div>
                   <svg viewBox="0 0 24 24" className="mx-auto h-4 w-4 fill-white sm:h-5 sm:w-5" aria-hidden><path d="M3 7l4 3 5-6 5 6 4-3-1.8 10.5a1 1 0 0 1-1 .8H5.8a1 1 0 0 1-1-.8L3 7z" /></svg>
