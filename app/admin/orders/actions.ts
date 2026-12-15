@@ -15,6 +15,7 @@ import { toLocalBdPhone } from "@/lib/carrybee";
 import { markLeadConverted } from "@/app/checkout/lead-actions";
 import { revalidatePath } from "next/cache";
 import { setOrderStatus, pushOrderToCarryBee, resendOrderToCarryBee } from "@/lib/order-courier";
+import { recentOrdersForPhone, confirmBlockedBy, blockedMessage, cancelPendingSiblings, LIVE_STATUSES } from "@/lib/order-duplicates";
 import { checkOrderAddressById, queueAddressCheck, addressText, type AddressCheck } from "@/lib/address-check";
 
 const STATUSES = [
@@ -647,6 +648,10 @@ export async function createManualOrder(input: ManualOrderInput) {
   const total = custom > 0 ? custom : subtotal + shippingFee;
   const phone = normalizeBdPhone(input.phone);
   const status = input.status || "confirmed";
+  // One customer, one confirmed order per 3 days (lib/order-duplicates.ts).
+  const recentSiblings = LIVE_STATUSES.includes(status) ? await recentOrdersForPhone(phone) : [];
+  const blockedBy = confirmBlockedBy(recentSiblings);
+  if (blockedBy) return { ok: false, error: blockedMessage(blockedBy) };
 
   const orderRow: Record<string, unknown> = {
     status,
@@ -722,6 +727,7 @@ export async function createManualOrder(input: ManualOrderInput) {
   }
 
   await logOrderActivity(me, order.id, "created", { total: Number(order.total), source: input.source ?? null, status });
+  if (recentSiblings.length) await cancelPendingSiblings(recentSiblings, order.order_number);
   queueAddressCheck(order.id);
   revalidatePath("/admin/orders");
   return { ok: true, orderNumber: order.order_number, id: order.id };

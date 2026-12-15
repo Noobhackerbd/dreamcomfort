@@ -128,6 +128,7 @@ export interface OrderRow {
   // Repeat-customer info (computed from order history — admin display only).
   customerSeq?: number;   // this order is the customer's Nth order (1 = new)
   customerTotal?: number; // customer's all-time order count
+  dupOrders?: string[];   // same phone, other live orders within ±3 days ("DC-123 (pending)")
 }
 
 /** 1→"1st", 2→"2nd", 3→"3rd", 4→"4th" … */
@@ -610,6 +611,15 @@ export function OrdersList({ orders, cbReady, bdcReady, isTrash, canPurge = true
                           {ordinal(o.customerSeq as number)} order
                         </span>
                       )}
+                      {o.dupOrders?.length ? (
+                        <span
+                          title={`একই নম্বরে ৩ দিনের মধ্যে: ${o.dupOrders.join(", ")} — একটা কনফার্ম করলে বাকি পেন্ডিংগুলো নিজে থেকে ক্যান্সেল হবে`}
+                          className="inline-flex items-center gap-1 text-[9px] font-bold px-1.5 py-0.5 rounded-full"
+                          style={{ background: "#fff7ed", color: "#c2410c" }}
+                        >
+                          ⚠ ডুপ্লিকেট · আরও {o.dupOrders.length}টা
+                        </span>
+                      ) : null}
                       <CourierStatusPill status={o.courier_status} pickupAt={o.courier_pickup_at} />
                     </div>
                     <p className="font-bold text-[14px] whitespace-nowrap shrink-0">{taka(Number(o.total))}</p>

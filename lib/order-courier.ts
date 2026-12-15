@@ -13,6 +13,7 @@ import { fillTemplate, withTrackLink, STATUS_SMS_MAP } from "@/lib/sms/templates
 import { trackUrl } from "@/lib/track-link";
 import { createParcel, carrybeeConfigured } from "@/lib/carrybee";
 import { addressText } from "@/lib/address-text";
+import { siblingsOf, confirmBlockedBy, blockedMessage, cancelPendingSiblings, type SiblingOrder } from "@/lib/order-duplicates";
 
 export const ORDER_STATUSES = ["pending", "confirmed", "processing", "shipped", "delivered", "cancelled", "returned"];
 
@@ -104,10 +105,20 @@ export async function resendOrderToCarryBee(orderId: string): Promise<(PushResul
  * status changes only when it returns a consignment id. Then the status SMS (which can
  * now include the tracking id).
  */
-export async function setOrderStatus(orderId: string, status: string): Promise<{ ok: true; trackingId?: string } | { ok: false; error: string; courierFailed?: boolean }> {
+export async function setOrderStatus(orderId: string, status: string): Promise<{ ok: true; trackingId?: string; cancelledDuplicates?: string[] } | { ok: false; error: string; courierFailed?: boolean; duplicateOf?: string }> {
   if (!ORDER_STATUSES.includes(status)) return { ok: false, error: "invalid status" };
   const supabase = getServerSupabase();
   let trackingId: string | undefined;
+
+  // One customer, one confirmed order per 3 days (lib/order-duplicates.ts). Checked
+  // before CarryBee, so a blocked confirm never creates a parcel.
+  let dupInfo: { number: string; siblings: SiblingOrder[] } | null = null;
+  if (status === "confirmed") {
+    const { order, siblings } = await siblingsOf(orderId);
+    const other = confirmBlockedBy(siblings);
+    if (other) return { ok: false, error: blockedMessage(other), duplicateOf: other.order_number };
+    if (order) dupInfo = { number: order.order_number, siblings };
+  }
 
   if (status === "confirmed") {
     const cb = await getCarryBeeSettings().catch(() => null);
@@ -134,7 +145,9 @@ export async function setOrderStatus(orderId: string, status: string): Promise<{
   if (error) return { ok: false, error: error.message };
 
   await sendStatusSms(orderId, status);
-  return { ok: true, trackingId };
+  // The customer's other pending orders within 3 days are duplicates now — cancel them.
+  const cancelledDuplicates = dupInfo ? await cancelPendingSiblings(dupInfo.siblings, dupInfo.number) : [];
+  return { ok: true, trackingId, ...(cancelledDuplicates.length ? { cancelledDuplicates } : {}) };
 }
 
 /** The status SMS for statuses that have a template (confirmed / shipped / delivered).

@@ -92,6 +92,19 @@ export function LandingVariants({ initial, products }: { initial: Variant[]; pro
     );
   }
 
+  /** Reorder this landing's products: the first one is shown on top and pre-selected. */
+  function moveProduct(i: number, from: number, to: number) {
+    setList((l) =>
+      l.map((v, idx) => {
+        if (idx !== i || to < 0 || to >= v.productSlugs.length || from === to) return v;
+        const next = v.productSlugs.slice();
+        const [m] = next.splice(from, 1);
+        next.splice(to, 0, m);
+        return { ...v, productSlugs: next };
+      })
+    );
+  }
+
   async function save() {
     setBusy(true);
     setMsg(null);
@@ -255,6 +268,33 @@ export function LandingVariants({ initial, products }: { initial: Variant[]; pro
               </div>
             )}
 
+            {v.productSlugs.length > 0 && (
+              <div className="mb-3">
+                <label className="block text-xs font-medium dc-muted mb-1">পেজে পণ্যের ক্রম ({v.productSlugs.length})</label>
+                <p className="text-[11px] dc-muted mb-2">১ নম্বর পণ্যটা সবার উপরে থাকে এবং শুরুতেই সিলেক্ট করা থাকে।</p>
+                <div className="rounded-lg divide-y" style={{ border: "1px solid var(--a-border)" }}>
+                  {v.productSlugs.map((slug, pi) => {
+                    const p = products.find((x) => x.slug === slug);
+                    return (
+                      <div key={slug} className="flex items-center gap-2 px-2 py-1.5">
+                        <span className="w-5 text-center text-xs dc-muted">{pi + 1}</span>
+                        <span className="h-8 w-8 rounded-lg overflow-hidden shrink-0 flex items-center justify-center" style={{ background: "var(--a-surface-2)" }}>
+                          {p?.image ? <Image src={p.image} alt="" width={32} height={32} className="h-full w-full object-cover" /> : <span className="text-[9px] dc-muted">—</span>}
+                        </span>
+                        <span className="flex-1 min-w-0 truncate text-xs">{p?.name ?? slug}</span>
+                        {pi === 0 ? (
+                          <span className="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ background: "#e7f6ec", color: "#16a34a" }}>★ উপরে আছে</span>
+                        ) : (
+                          <button type="button" onClick={() => moveProduct(i, pi, 0)} className="shrink-0 rounded-lg border px-2 py-1 text-[11px] font-semibold" style={{ borderColor: "var(--a-border)" }}>★ উপরে রাখুন</button>
+                        )}
+                        <button type="button" onClick={() => moveProduct(i, pi, pi - 1)} disabled={pi === 0} className="h-7 w-7 rounded-lg border text-sm disabled:opacity-30" style={{ borderColor: "var(--a-border)" }}>▲</button>
+                        <button type="button" onClick={() => moveProduct(i, pi, pi + 1)} disabled={pi === v.productSlugs.length - 1} className="h-7 w-7 rounded-lg border text-sm disabled:opacity-30" style={{ borderColor: "var(--a-border)" }}>▼</button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
             <label className="block text-xs font-medium dc-muted mb-2">Select products ({v.productSlugs.length})</label>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
               {products.map((p) => {

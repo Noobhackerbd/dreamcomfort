@@ -83,7 +83,7 @@ export function LandingEditor({
         <h2 className="font-bold text-[15px]">Main products &amp; logo</h2>
         <div>
           <label className="block text-sm font-medium dc-muted mb-1">Landing page products (drag to order)</label>
-          <p className="text-xs dc-muted mb-2">Drag up/down or use ▲▼ to reorder — customers see products in this order. If none are chosen, all active products show.</p>
+          <p className="text-xs dc-muted mb-2">১ নম্বর পণ্যটা পেজে সবার উপরে থাকে এবং শুরুতেই সিলেক্ট করা থাকে। "উপরে রাখুন" চাপুন, অথবা টেনে / ▲▼ দিয়ে ক্রম বদলান। কোনো পণ্য না বাছলে সব চালু পণ্য দেখাবে।</p>
 
           {selected.length === 0 ? (
             <p className="rounded-lg p-3 text-sm dc-muted" style={{ border: "1px dashed var(--a-border)" }}>No products selected — add from below.</p>
@@ -108,6 +108,11 @@ export function LandingEditor({
                     <span className="h-9 w-9 rounded" style={{ background: "var(--a-surface-2)" }} />
                   )}
                   <span className="flex-1 min-w-0 truncate text-sm">{p.name}</span>
+                  {idx === 0 ? (
+                    <span className="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ background: "var(--a-success-soft, #e7f6ec)", color: "var(--a-success, #16a34a)" }}>★ উপরে আছে</span>
+                  ) : (
+                    <button type="button" onClick={() => move(idx, 0)} className="shrink-0 rounded-lg border px-2 py-1 text-[11px] font-semibold" style={{ borderColor: "var(--a-border)" }} title="এই পণ্যটা সবার উপরে রাখুন">★ উপরে রাখুন</button>
+                  )}
                   <div className="flex items-center gap-1">
                     <button type="button" onClick={() => move(idx, idx - 1)} disabled={idx === 0} className={iconBtn} style={{ borderColor: "var(--a-border)" }}>▲</button>
                     <button type="button" onClick={() => move(idx, idx + 1)} disabled={idx === selected.length - 1} className={iconBtn} style={{ borderColor: "var(--a-border)" }}>▼</button>

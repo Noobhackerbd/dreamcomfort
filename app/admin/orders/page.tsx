@@ -236,17 +236,31 @@ export default async function AdminOrders({
       const orFilter = cores.map((c) => `customer_phone.ilike.%${c}%`).join(",");
       const { data: hist } = await supabase
         .from("orders")
-        .select("customer_phone, created_at")
+        .select("id, order_number, status, customer_phone, created_at")
         .or(orFilter)
         .limit(3000);
       if (hist && hist.length) {
         const byCore = new Map<string, number[]>();
+        const histByCore = new Map<string, any[]>();
         for (const h of hist as any[]) {
           const key = coreOf(h.customer_phone || "");
           if (key.length < 9) continue;
           const arr = byCore.get(key) ?? [];
           arr.push(new Date(h.created_at).getTime());
           byCore.set(key, arr);
+          const hl = histByCore.get(key) ?? [];
+          hl.push(h);
+          histByCore.set(key, hl);
+        }
+        // Same customer's other (not cancelled) orders within ±3 days → "duplicate" badge.
+        // Confirming one of them cancels the rest (lib/order-duplicates.ts).
+        const WIN = 3 * 864e5;
+        for (const r of rows) {
+          const t = new Date(r.created_at).getTime();
+          const others = (histByCore.get(coreOf(r.customer_phone)) ?? []).filter(
+            (h) => h.id !== r.id && h.status !== "cancelled" && Math.abs(new Date(h.created_at).getTime() - t) <= WIN,
+          );
+          if (others.length) r.dupOrders = others.map((h) => `${h.order_number} (${h.status})`);
         }
         for (const r of rows) {
           const arr = byCore.get(coreOf(r.customer_phone));

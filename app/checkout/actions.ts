@@ -7,6 +7,7 @@ import { getServerMatchSignals, getExternalId } from "@/lib/meta/fb-cookies";
 import { headers, cookies } from "next/headers";
 import { newEventId } from "@/lib/meta/event-id";
 import { sendServerEvent } from "@/lib/meta/capi";
+import { recentOrderFor } from "@/lib/order-duplicates";
 import { sendTikTokEvent, toTikTokProps } from "@/lib/tiktok/events";
 import { getTikTokSignals } from "@/lib/tiktok/signals";
 import { logEvent } from "@/lib/meta/log";
@@ -250,6 +251,7 @@ export async function placeOrder(input: PlaceOrderInput): Promise<PlaceOrderResu
     const eventId = newEventId();
     const signals = getServerMatchSignals(input.fbclid);
     const phone = normalizePhone(input.phone);
+    const duplicateOfP = recentOrderFor(phone); // runs alongside the courier-ratio lookup below
 
     // Ad-quality gate: if this customer's courier success rate is below the configured
     // threshold, don't fire the Meta/TikTok Purchase (Pixel + CAPI) — so the ad
@@ -273,6 +275,11 @@ export async function placeOrder(input: PlaceOrderInput): Promise<PlaceOrderResu
     } catch {
       /* never block checkout on the courier lookup */
     }
+    // Repeat order: this phone already has a live order in the last 3 days → no Purchase
+    // to Meta / TikTok for this one (Pixel + CAPI), so ads aren't credited twice for one
+    // customer. The order itself is saved as normal; confirming one cancels the others.
+    const duplicateOf = await duplicateOfP;
+    if (duplicateOf) trackSuppressed = true;
     // Fetch + save the rate in the background (never awaited) — for the admin list,
     // the cron, and to catch this customer on their NEXT order.
     void refreshAndCacheCourierRatio(phone);
@@ -414,7 +421,8 @@ export async function placeOrder(input: PlaceOrderInput): Promise<PlaceOrderResu
         try {
           const bc2 = await getBdCourierSettings();
           thrVal = Number(bc2.suppressBelowRatio) || 0;
-          if (trackSuppressed) { decided = true; reason = "cache-hit-below"; }
+          if (duplicateOf) { decided = true; reason = `duplicate-within-3-days:${duplicateOf}`; }
+          else if (trackSuppressed) { decided = true; reason = "cache-hit-below"; }
           else if (thrVal <= 0) { reason = "threshold-off"; }
           else {
             const r = await getRatioForDecision(phone);
