@@ -51,6 +51,77 @@ html:not([data-lang="en"]) [data-l="en"] { display: none !important; }
   --c-honey-deep: #E8A317;
 }
 
+/* ---- Fresh theme: the pregnancy-pillow landing pages ----
+   White page, green for trust (headings, picker, badges), one strong rose-red for
+   the order buttons. No pastel pinks. The logo keeps its own blue/pink everywhere. */
+.dc-theme-fresh {
+  --c-cream: 248 250 252;        /* #F8FAFC */
+  --c-cream-deep: 241 245 249;   /* #F1F5F9 */
+  --c-brand: 22 163 74;          /* #16A34A green */
+  --c-brand-dark: 21 128 61;     /* #15803D deep green — headings, 5.0:1 on white */
+  --c-brand-light: 187 247 208;  /* #BBF7D0 */
+  --c-brand-soft: 240 253 244;   /* #F0FDF4 mint band */
+  --c-accent: 230 28 88;         /* #E61C58 rose-red — order buttons, 4.6:1 with white */
+  --c-accent-dark: 200 16 72;    /* #C81048 */
+  --c-accent-light: 220 252 231; /* #DCFCE7 mint (replaces the old pastel pink) */
+  --c-accent-soft: 240 253 244;  /* #F0FDF4 */
+  --dc-landing-bg: #ffffff;
+  /* Hind Siliguri for every heading and body line (as on momscare.store) */
+  --font-bengali: "DC Hind Siliguri", "DC Hind Siliguri Fallback";
+  --font-display: "DC Hind Siliguri", "DC Hind Siliguri Fallback";
+  font-family: var(--font-bengali), system-ui, sans-serif;
+}
+
+/* Fresh landing: tighter corners for a calmer, premium look.
+   Overrides only inside the theme, so the store and the bee page keep their shapes. */
+.dc-theme-fresh :is(.rounded-\[2\.5rem\], .rounded-\[2rem\], .rounded-\[1\.75rem\], .rounded-\[1\.6rem\], .rounded-\[1\.5rem\], .rounded-\[1\.4rem\], .rounded-3xl) { border-radius: 14px; }
+.dc-theme-fresh :is(.rounded-2xl, .rounded-\[1\.25rem\], .rounded-\[1\.1rem\], .rounded-\[1\.2rem\]) { border-radius: 12px; }
+.dc-theme-fresh .dc-cta { border-radius: 12px; }
+/* Big coloured panels (reviews header, avatars) go green; red stays on order buttons only. */
+.dc-theme-fresh :is(.bg-gradient-to-br, .bg-gradient-to-r).from-accent.to-accent-dark {
+  background-image: linear-gradient(135deg, #166534, #15803D 60%, #16A34A);
+}
+
+/* ---- Order buttons: solid colour, soft glow pulse, light sweep ---- */
+@keyframes dc-cta-halo {
+  0%, 100% { box-shadow: 0 0 0 0 rgb(var(--c-accent) / .5), 0 10px 24px -8px rgb(var(--c-accent) / .65); }
+  50%      { box-shadow: 0 0 0 10px rgb(var(--c-accent) / 0), 0 14px 34px -6px rgb(var(--c-accent) / .85); }
+}
+@keyframes dc-cta-sweep {
+  0% { transform: translateX(-130%) skewX(-22deg); }
+  60%, 100% { transform: translateX(330%) skewX(-22deg); }
+}
+@keyframes dc-cta-nudge { 0%, 100% { transform: translateX(0); } 50% { transform: translateX(4px); } }
+@keyframes dc-wa-glow {
+  0%, 100% { box-shadow: 0 0 0 0 rgb(31 168 85 / .5); }
+  50%      { box-shadow: 0 0 0 9px rgb(31 168 85 / 0), 0 0 22px 2px rgb(31 168 85 / .4); }
+}
+.dc-cta, .dc-cta-wa {
+  overflow: hidden;
+  isolation: isolate;
+  border-radius: 14px;
+  color: #fff;
+  transition: filter .15s, transform .08s;
+}
+.dc-cta:not(.fixed), .dc-cta-wa:not(.fixed) { position: relative; }
+.dc-cta { background: rgb(var(--c-accent)); animation: dc-cta-halo 2.2s ease-in-out infinite; }
+.dc-theme-bee .dc-cta { background: rgb(var(--c-accent-dark)); } /* honey needs the darker shade for white text */
+.dc-cta-wa { background: #1FA855; animation: dc-wa-glow 2.2s ease-in-out infinite; }
+.dc-cta::before {
+  content: ""; position: absolute; inset: 0 auto 0 0; width: 34%; z-index: -1; pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / .5), transparent);
+  animation: dc-cta-sweep 3s ease-in-out infinite;
+}
+.dc-cta:hover, .dc-cta-wa:hover { filter: brightness(1.06); }
+.dc-cta:active, .dc-cta-wa:active { transform: translateY(1px); }
+.dc-cta-arrow {
+  display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 999px;
+  background: rgb(255 255 255 / .22); animation: dc-cta-nudge 1.4s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dc-cta, .dc-cta::before, .dc-cta-wa, .dc-cta-arrow { animation: none; }
+}
+
 /* Landing pages: white by default; a theme (e.g. bee) can set its own. */
 body.dc-landing {
   background: var(--dc-landing-bg, #ffffff);
@@ -341,6 +412,10 @@ img {
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
+}
+/* Fresh landing: green → deep green instead of the old blue → pink. */
+.dc-theme-fresh .dc-gradient-text {
+  background-image: linear-gradient(90deg, #16A34A, #15803D);
 }
 
 /* hide the global site header on the landing funnel + thank-you pages */

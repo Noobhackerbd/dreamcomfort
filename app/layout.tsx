@@ -94,7 +94,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             <div className="col-span-2 md:col-span-1">
               <a href="/" className="inline-flex items-center" aria-label={STORE_NAME}>
                 <span className="font-display text-lg font-extrabold tracking-wide whitespace-nowrap">
-                  <span className="text-brand">DREAM</span> <span className="text-accent">COMFORT</span>
+                  <span className="text-[#2F90CC]">DREAM</span> <span className="text-[#F0A0C0]">COMFORT</span>
                 </span>
               </a>
               <p className="mt-2.5 text-gray-500 leading-relaxed max-w-[260px]">{STORE.tagline}</p>

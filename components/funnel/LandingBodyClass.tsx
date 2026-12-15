@@ -12,7 +12,7 @@ import { useEffect } from "react";
  */
 export function LandingBodyClass({ theme = "pillow" }: { theme?: "pillow" | "bee" }) {
   useEffect(() => {
-    const classes = ["dc-landing", ...(theme === "bee" ? ["dc-theme-bee"] : [])];
+    const classes = ["dc-landing", theme === "bee" ? "dc-theme-bee" : "dc-theme-fresh"];
     document.body.classList.add(...classes);
     return () => document.body.classList.remove(...classes);
   }, [theme]);

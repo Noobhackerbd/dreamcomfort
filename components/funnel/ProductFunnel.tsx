@@ -135,16 +135,25 @@ export function ProductFunnel({
         {list.length > 1 && (
           <div id="product-picker" className="mt-4 scroll-mt-24">
             <label className="block text-center text-lg font-bold text-brand-dark mb-3">একটি কালার বেছে নিন 👇</label>
-            {/* One option per line: a square-cornered box with a radio dot. */}
-            <div role="radiogroup" aria-label="কালার" className="grid gap-2">
+            {/* One option per line: card with a round check, photo, name, price and a free-delivery tag. */}
+            <div role="radiogroup" aria-label="কালার" className="grid gap-3.5 pt-2">
               {list.map((x) => (
-                <ProductChip key={x.id} p={x} on={x.id === selectedId} onSelect={() => { setSelectedId(x.id); setHasPicked(true); playSelect(); }} />
+                <ProductChip
+                  key={x.id}
+                  p={x}
+                  on={x.id === selectedId}
+                  freeDelivery={
+                    pickShippingFee("inside", { landing: shippingOverride, products: [x.fees], global: shipping }) === 0 &&
+                    pickShippingFee("outside", { landing: shippingOverride, products: [x.fees], global: shipping }) === 0
+                  }
+                  onSelect={() => { setSelectedId(x.id); setHasPicked(true); playSelect(); }}
+                />
               ))}
             </div>
             <button
               type="button"
               onClick={() => document.getElementById("order-form")?.scrollIntoView({ behavior: "smooth", block: "center" })}
-              className="mt-4 flex w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-accent to-accent-dark px-6 py-3.5 text-base font-bold text-white shadow-lg transition hover:scale-[1.02]"
+              className="dc-cta mt-4 flex w-full items-center justify-center gap-2 px-6 py-3.5 text-base font-bold"
             >
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5 shrink-0" aria-hidden><circle cx="9" cy="21" r="1" /><circle cx="20" cy="21" r="1" /><path d="M1 1h4l2.7 13.4a2 2 0 0 0 2 1.6h9.7a2 2 0 0 0 2-1.6L23 6H6" /></svg>
               <span className="inline-flex flex-wrap items-center justify-center gap-x-2">
@@ -152,7 +161,7 @@ export function ProductFunnel({
                 {hasDiscount && <span className="text-sm font-normal line-through opacity-75">{taka(p.compare_at_price as number)}</span>}
                 {hasDiscount && <span className="rounded-full bg-white/25 px-2 py-0.5 text-xs font-bold">{off}% ছাড়</span>}
               </span>
-              <span aria-hidden>→</span>
+              <span aria-hidden className="dc-cta-arrow">→</span>
             </button>
           </div>
         )}
@@ -195,7 +204,7 @@ export function ProductFunnel({
   );
 }
 
-function ProductChip({ p, on, onSelect }: { p: FunnelProduct; on: boolean; onSelect: () => void }) {
+function ProductChip({ p, on, freeDelivery, onSelect }: { p: FunnelProduct; on: boolean; freeDelivery: boolean; onSelect: () => void }) {
   const hasDiscount = p.compare_at_price != null && p.compare_at_price > p.price;
   return (
     <button
@@ -204,29 +213,37 @@ function ProductChip({ p, on, onSelect }: { p: FunnelProduct; on: boolean; onSel
       aria-checked={on}
       onClick={onSelect}
       className={
-        "flex w-full min-w-0 items-center gap-3 overflow-hidden rounded-md border-2 p-2.5 text-left transition " +
-        (on ? "border-accent-dark bg-accent-soft" : "border-black/10 bg-white hover:border-accent/60")
+        "relative flex w-full min-w-0 items-center gap-3 rounded-[14px] border-[1.5px] px-3 py-2.5 text-left transition " +
+        (on ? "border-brand-dark bg-brand-soft ring-[3px] ring-brand/20" : "border-slate-200 bg-white hover:border-brand/50")
       }
     >
-      {/* radio dot */}
+      {freeDelivery && (
+        <span className="absolute -top-2.5 right-3 inline-flex items-center gap-1 rounded-full bg-brand-dark px-2 py-0.5 text-[11px] font-bold leading-4 text-white shadow-sm">
+          <svg viewBox="0 0 24 24" fill="currentColor" className="h-3 w-3" aria-hidden><path d="M3 5h11v10H3zM14 9h4l3 3.5V15h-7zM7 19a2 2 0 1 1 0-4 2 2 0 0 1 0 4zm10 0a2 2 0 1 1 0-4 2 2 0 0 1 0 4z" /></svg>
+          ফ্রি ডেলিভারি
+        </span>
+      )}
+      {/* round check: empty when off, filled green with a tick when chosen */}
       <span
         aria-hidden
         className={
-          "grid h-5 w-5 shrink-0 place-items-center rounded-full border-2 bg-white transition-colors " +
-          (on ? "border-accent-dark" : "border-black/25")
+          "grid h-6 w-6 shrink-0 place-items-center rounded-full border-2 transition-colors " +
+          (on ? "border-brand-dark bg-brand-dark text-white" : "border-slate-300 bg-white text-transparent")
         }
       >
-        <span className={"h-2.5 w-2.5 rounded-full bg-accent-dark transition-transform " + (on ? "scale-100" : "scale-0")} />
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5"><path d="M20 6 9 17l-5-5" /></svg>
       </span>
       {p.images[0] ? (
-        <Image src={p.images[0]} alt={p.name} width={56} height={56} sizes="56px" className="h-14 w-14 shrink-0 rounded object-cover" />
+        <Image src={p.images[0]} alt={p.name} width={56} height={56} sizes="56px" className="h-14 w-14 shrink-0 rounded-lg object-cover" />
       ) : (
-        <span className="h-14 w-14 shrink-0 rounded bg-gradient-to-br from-brand-light to-accent-light" />
+        <span className="h-14 w-14 shrink-0 rounded-lg bg-gradient-to-br from-brand-light to-accent-light" />
       )}
-      <span className="min-w-0 flex-1 text-[15px] font-medium leading-snug line-clamp-2">{p.name}</span>
-      <span className="shrink-0 text-right">
-        <span className="block text-base font-bold text-accent-dark">{taka(p.price)}</span>
-        {hasDiscount && <span className="block text-xs text-black/40 line-through">{taka(p.compare_at_price as number)}</span>}
+      <span className="min-w-0 flex-1">
+        <span className="block text-[15px] font-semibold leading-snug text-slate-800 line-clamp-2">{p.name}</span>
+        <span className="mt-0.5 flex items-baseline gap-1.5">
+          <span className="text-[15px] font-bold text-slate-900">{taka(p.price)}</span>
+          {hasDiscount && <span className="text-xs text-slate-400 line-through">{taka(p.compare_at_price as number)}</span>}
+        </span>
       </span>
     </button>
   );

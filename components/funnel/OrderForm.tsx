@@ -234,7 +234,9 @@ export function OrderForm({
     "w-full rounded-2xl border px-4 py-3.5 outline-none transition placeholder:text-gray-400 " +
     (bad
       ? "border-red-400 bg-red-50/50 ring-4 ring-red-100 dc-shake"
-      : "border-accent/25 bg-white focus:border-accent focus:ring-4 focus:ring-accent/15");
+      : bee
+        ? "border-accent/25 bg-white focus:border-accent focus:ring-4 focus:ring-accent/15"
+        : "border-slate-200 bg-white focus:border-brand focus:ring-4 focus:ring-brand/15");
 
   return (
     <form
@@ -286,9 +288,9 @@ export function OrderForm({
       <div className="mb-4 flex items-center justify-between rounded-2xl bg-accent-light/20 px-4 py-2.5">
         <label className="text-sm font-semibold text-gray-700">পরিমাণ</label>
         <div className="flex items-center gap-3">
-          <button type="button" onClick={() => { setQty((q) => Math.max(1, q - 1)); playPop(); }} className="grid h-9 w-9 place-items-center rounded-full border border-accent/30 bg-white text-lg font-bold text-accent-dark transition hover:bg-accent-soft">−</button>
+          <button type="button" onClick={() => { setQty((q) => Math.max(1, q - 1)); playPop(); }} className={"grid h-9 w-9 place-items-center rounded-full border bg-white text-lg font-bold transition " + (bee ? "border-accent/30 text-accent-dark hover:bg-accent-soft" : "border-slate-200 text-brand-dark hover:bg-brand-soft")}>−</button>
           <span className="w-8 text-center text-lg font-bold">{qty}</span>
-          <button type="button" onClick={() => { setQty((q) => q + 1); playPop(); }} className="grid h-9 w-9 place-items-center rounded-full border border-accent/30 bg-white text-lg font-bold text-accent-dark transition hover:bg-accent-soft">+</button>
+          <button type="button" onClick={() => { setQty((q) => q + 1); playPop(); }} className={"grid h-9 w-9 place-items-center rounded-full border bg-white text-lg font-bold transition " + (bee ? "border-accent/30 text-accent-dark hover:bg-accent-soft" : "border-slate-200 text-brand-dark hover:bg-brand-soft")}>+</button>
         </div>
       </div>
 
@@ -422,7 +424,7 @@ export function OrderForm({
         id="order-submit"
         type="submit"
         disabled={submitting}
-        className="mt-4 flex w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-accent to-accent-dark px-6 py-4 text-lg font-bold text-white shadow-cta transition hover:scale-[1.01] active:translate-y-px disabled:opacity-60"
+        className="dc-cta mt-4 flex w-full items-center justify-center gap-2 px-6 py-4 text-lg font-bold disabled:opacity-60"
       >
         {submitting ? (
           "অর্ডার হচ্ছে..."
@@ -434,7 +436,7 @@ export function OrderForm({
           </>
         )}
       </button>
-      <div className="mt-3 rounded-xl border border-accent/25 bg-accent-light/25 px-3 py-2.5 text-center shadow-sm">
+      <div className={"mt-3 rounded-xl border bg-accent-light/25 px-3 py-2.5 text-center shadow-sm " + (bee ? "border-accent/25" : "border-brand/25")}>
         <p className="text-[12.5px] font-bold leading-relaxed text-accent-dark sm:text-sm">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="mr-1 -mt-0.5 inline-block h-4 w-4 align-middle text-accent" aria-hidden><rect x="2" y="6" width="20" height="12" rx="2" /><circle cx="12" cy="12" r="2" /><path d="M6 12h.01M18 12h.01" /></svg>
           {/* Only call delivery "free" when it actually is — this page charges for it. */}
