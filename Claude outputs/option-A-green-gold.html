@@ -1,0 +1,343 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>সবুজ ও সোনালি</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anek+Bangla:wght@500;600;700;800&family=Hind+Siliguri:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  /* Option A: green + gold */
+  --bg:#FFFFFF;
+  --band:#F3F8F5;
+  --ink:#16291F;
+  --muted:#56675E;
+  --line:#E1EAE4;
+  --blue:#0E7A4B;        /* primary emerald green — 5.4:1 with white text */
+  --blue-dark:#0A5A37;
+  --blue-soft:#E7F5ED;
+  --g1:14,122,75;
+  --g2:22,163,98;
+  --acc:#D49B00;
+  --acc-ink:#946A00;
+  --acc-soft:#FFF6DA;
+  --acc-bright:#FFD45C;
+  --green:#15803D;
+  --green-soft:#EAF7EF;
+  --star:#F5A524;
+  --wa:#1FA855;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#E9EDF2;font-family:"Hind Siliguri","Anek Bangla",system-ui,sans-serif;color:var(--ink);-webkit-font-smoothing:antialiased}
+.page{max-width:430px;margin:0 auto;background:var(--bg);min-height:100vh;padding-bottom:84px}
+h1,h2,h3,.disp{font-family:"Anek Bangla","Hind Siliguri",sans-serif;text-wrap:balance}
+img{display:block;max-width:100%}
+.wrap{padding:0 16px}
+
+/* top strip */
+.strip{background:var(--blue-dark);color:#fff;font-size:12.5px;text-align:center;padding:7px 12px;font-weight:500;letter-spacing:.1px}
+.strip b{color:var(--acc-bright);font-weight:600}
+
+/* header */
+.hdr{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--line);background:#fff}
+.logo{font-family:"Anek Bangla",sans-serif;font-weight:800;font-size:19px;letter-spacing:.4px}
+.logo .d{color:#2F90CC} .logo .c{color:#F0A0C0} /* original logo colours — never themed */
+.call{display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:6px 12px;font-size:13px;font-weight:600;color:var(--blue);text-decoration:none}
+
+/* hero */
+.hero{padding:18px 16px 6px}
+.eyebrow{display:inline-flex;align-items:center;gap:6px;background:var(--acc-soft);color:var(--acc-ink);font-size:12.5px;font-weight:600;padding:4px 10px;border-radius:999px}
+.hero h1{font-size:27px;line-height:1.25;font-weight:800;margin:10px 0 6px}
+.hero h1 span{color:var(--blue)}
+.hero p.sub{color:var(--muted);font-size:15px;line-height:1.55}
+.hero-img{margin:14px 0 0;border-radius:14px;overflow:hidden;border:1px solid var(--line);position:relative}
+.hero-img .tag{position:absolute;left:10px;bottom:10px;background:rgba(255,255,255,.95);border-radius:10px;padding:6px 10px;font-size:12.5px;font-weight:600;color:var(--ink);display:flex;gap:6px;align-items:center;box-shadow:0 2px 10px rgba(19,35,58,.12)}
+.price-row{display:flex;align-items:flex-end;justify-content:space-between;margin:14px 0 12px;gap:10px}
+.price{font-family:"Anek Bangla";font-weight:800;font-size:30px;color:var(--ink);line-height:1}
+.price small{font-size:13px;color:var(--muted);font-weight:500;font-family:"Hind Siliguri";display:block;margin-top:4px}
+.free{background:var(--green-soft);color:var(--green);font-weight:600;font-size:13px;padding:6px 10px;border-radius:8px;white-space:nowrap}
+
+.btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;border:0;border-radius:12px;background:var(--blue);color:#fff;font-family:"Anek Bangla";font-weight:700;font-size:18px;padding:15px 16px;text-decoration:none;box-shadow:0 6px 16px -6px rgba(var(--g1),.55);cursor:pointer}
+.btn:focus-visible{outline:3px solid rgba(var(--g2),.5);outline-offset:2px}
+.btn .amt{background:rgba(255,255,255,.18);border-radius:8px;padding:2px 8px;font-size:15px}
+.under-btn{display:flex;justify-content:center;gap:14px;margin:10px 0 4px;font-size:12.5px;color:var(--muted)}
+.under-btn span{display:flex;align-items:center;gap:4px}
+.tick{width:15px;height:15px;flex:none}
+
+/* trust grid */
+.trust{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:18px 16px}
+.t-card{border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px;align-items:flex-start;background:#fff}
+.t-ico{width:34px;height:34px;border-radius:9px;background:var(--blue-soft);display:grid;place-items:center;flex:none}
+.t-ico svg{width:19px;height:19px;stroke:var(--blue)}
+.t-card b{display:block;font-size:14px;line-height:1.3;font-weight:600}
+.t-card span{font-size:12px;color:var(--muted);line-height:1.4}
+
+/* proof bar */
+.proof{margin:2px 16px 0;border-radius:12px;background:var(--band);padding:14px;display:flex;align-items:center;gap:12px}
+.proof .num{font-family:"Anek Bangla";font-weight:800;font-size:26px;color:var(--blue);line-height:1}
+.proof p{font-size:13.5px;line-height:1.45;color:var(--ink)}
+.proof p small{color:var(--muted);font-size:11.5px;display:block}
+
+section{padding:26px 0}
+section.band{background:var(--band)}
+.sec-h{padding:0 16px;margin-bottom:14px}
+.sec-h .k{font-size:12.5px;font-weight:600;color:var(--acc-ink);letter-spacing:.3px}
+.sec-h h2{font-size:22px;font-weight:800;line-height:1.3;margin-top:2px}
+
+/* why */
+.why-img{margin:0 16px 14px;border-radius:14px;overflow:hidden;border:1px solid var(--line)}
+.checks{list-style:none;padding:0 16px;display:grid;gap:9px}
+.checks li{display:flex;gap:10px;align-items:flex-start;font-size:15px;line-height:1.45;background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.checks li svg{margin-top:3px}
+
+/* how */
+.how{display:grid;gap:10px;padding:0 16px}
+.how-card{display:flex;gap:12px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px}
+.how-card img{width:64px;height:auto;flex:none}
+.how-card b{font-size:15.5px;font-weight:600;display:block;margin-bottom:2px}
+.how-card p{font-size:13.5px;color:var(--muted);line-height:1.45}
+
+/* reviews */
+.revs{display:grid;gap:10px;padding:0 16px}
+.rev{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px}
+.stars{color:var(--star);font-size:14px;letter-spacing:2px}
+.rev p{font-size:15px;line-height:1.55;margin:6px 0 10px}
+.who{display:flex;align-items:center;gap:8px;font-size:13px}
+.who .av{width:30px;height:30px;border-radius:50%;background:var(--acc-soft);color:var(--acc-ink);display:grid;place-items:center;font-weight:700;font-family:"Anek Bangla"}
+.ver{color:var(--green);font-size:12px;display:flex;align-items:center;gap:3px}
+.rev-note{font-size:12px;color:var(--muted);padding:8px 16px 0}
+
+/* colours */
+.colors{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:0 16px}
+.col{border:1.5px solid var(--line);border-radius:12px;padding:8px;background:#fff;position:relative;cursor:pointer}
+.col.sel{border-color:var(--blue);box-shadow:0 0 0 3px var(--blue-soft)}
+.col.sel::after{content:"✓";position:absolute;top:8px;right:8px;width:22px;height:22px;border-radius:50%;background:var(--blue);color:#fff;font-size:13px;display:grid;place-items:center;font-weight:700}
+.col img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px;background:var(--band)}
+.col .nm{font-size:13px;line-height:1.35;margin:7px 2px 2px;min-height:35px}
+.col .pr{font-family:"Anek Bangla";font-weight:700;font-size:16px;margin:0 2px}
+
+/* order form */
+.form{margin:0 16px;border:1px solid var(--line);border-radius:14px;padding:16px;background:#fff;box-shadow:0 8px 24px -16px rgba(19,35,58,.25)}
+.form h3{font-size:19px;font-weight:800;margin-bottom:4px}
+.form .hint{font-size:13px;color:var(--muted);margin-bottom:12px}
+.field{display:block;margin-bottom:10px}
+.field span{display:block;font-size:13px;font-weight:600;margin-bottom:5px}
+.field input,.field textarea{width:100%;border:1px solid #CBD5E1;border-radius:10px;padding:12px;font:inherit;font-size:15px;color:var(--ink);background:#fff}
+.field textarea{min-height:70px;resize:vertical}
+.field input::placeholder,.field textarea::placeholder{color:#94A3B8}
+.qty{display:flex;align-items:center;justify-content:space-between;margin:4px 0 12px}
+.qty .ctr{display:flex;align-items:center;border:1px solid #CBD5E1;border-radius:10px;overflow:hidden}
+.qty button{width:38px;height:36px;border:0;background:var(--band);font-size:18px;color:var(--ink)}
+.qty .v{width:40px;text-align:center;font-weight:600}
+.sum{border-top:1px dashed var(--line);padding-top:10px;margin-top:4px;display:grid;gap:6px;font-size:14px}
+.sum div{display:flex;justify-content:space-between}
+.sum .tot{font-family:"Anek Bangla";font-weight:800;font-size:18px;border-top:1px solid var(--line);padding-top:8px;margin-top:2px}
+.sum .g{color:var(--green);font-weight:600}
+.cod{display:flex;gap:8px;align-items:flex-start;background:var(--green-soft);border-radius:10px;padding:10px 12px;margin-top:12px;font-size:13px;line-height:1.45;color:#14532D}
+.form .btn{margin-top:12px}
+.secure{text-align:center;font-size:12px;color:var(--muted);margin-top:8px}
+
+/* faq */
+.faq{padding:0 16px;display:grid;gap:8px}
+details{border:1px solid var(--line);border-radius:10px;background:#fff}
+summary{list-style:none;padding:13px 14px;font-weight:600;font-size:15px;display:flex;justify-content:space-between;gap:10px;cursor:pointer}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"+";color:var(--blue);font-size:20px;line-height:1}
+details[open] summary::after{content:"−"}
+details p{padding:0 14px 13px;font-size:14px;color:var(--muted);line-height:1.55}
+
+/* support */
+.support{margin:0 16px;border-radius:14px;background:var(--blue-soft);padding:16px;text-align:center}
+.support b{font-family:"Anek Bangla";font-size:18px}
+.support .ph{font-size:20px;font-weight:700;color:var(--blue);margin:4px 0 2px;font-family:"Anek Bangla"}
+.support small{color:var(--muted);font-size:12.5px}
+.wa{display:flex;align-items:center;justify-content:center;gap:8px;margin-top:12px;background:var(--wa);color:#fff;border-radius:10px;padding:12px;font-weight:600;text-decoration:none;font-size:15px}
+
+footer{padding:22px 16px 10px;font-size:12.5px;color:var(--muted);text-align:center;line-height:1.7}
+footer a{color:var(--muted)}
+
+/* sticky bar */
+.sticky{position:fixed;left:50%;transform:translateX(-50%);bottom:0;width:100%;max-width:430px;background:#fff;border-top:1px solid var(--line);padding:10px 16px calc(10px + env(safe-area-inset-bottom));display:flex;gap:10px;align-items:center;z-index:9;box-shadow:0 -6px 18px -10px rgba(19,35,58,.25)}
+.sticky .p{font-family:"Anek Bangla";font-weight:800;font-size:20px;line-height:1}
+.sticky .p small{display:block;font-family:"Hind Siliguri";font-weight:500;font-size:11.5px;color:var(--green);margin-top:3px}
+.sticky .btn{flex:1;font-size:16.5px;padding:13px}
+@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+/* ===== glow effects ===== */
+@keyframes glowPulse{0%,100%{box-shadow:0 0 0 0 rgba(var(--g1),.55),0 6px 18px -6px rgba(var(--g1),.6)}50%{box-shadow:0 0 0 9px rgba(var(--g1),0),0 10px 30px -4px rgba(var(--g2),.85)}}
+@keyframes shine{0%{transform:translateX(-120%) skewX(-20deg)}55%,100%{transform:translateX(320%) skewX(-20deg)}}
+@keyframes softGlow{0%,100%{box-shadow:0 0 0 0 rgba(var(--g2),0)}50%{box-shadow:0 0 18px 2px rgba(var(--g2),.35)}}
+@keyframes greenGlow{0%,100%{box-shadow:0 0 0 0 rgba(31,168,85,.5)}50%{box-shadow:0 0 0 8px rgba(31,168,85,0),0 0 22px 2px rgba(31,168,85,.45)}}
+@keyframes textGlow{0%,100%{text-shadow:0 0 0 rgba(var(--g2),0)}50%{text-shadow:0 0 14px rgba(var(--g2),.55)}}
+@keyframes ring{0%{transform:scale(.6);opacity:.9}100%{transform:scale(1.9);opacity:0}}
+.btn{position:relative;overflow:hidden;isolation:isolate;animation:glowPulse 2.2s ease-in-out infinite}
+.btn::before{content:"";position:absolute;top:0;left:0;width:35%;height:100%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.45),transparent);animation:shine 3s ease-in-out infinite;z-index:-1;pointer-events:none}
+.btn:hover{filter:brightness(1.08)}
+.price{animation:textGlow 2.6s ease-in-out infinite}
+.free{position:relative;padding-left:24px!important}
+.free::before{content:"";position:absolute;left:10px;top:50%;width:8px;height:8px;margin-top:-4px;border-radius:50%;background:var(--green);animation:ring 1.6s ease-out infinite}
+.free::after{content:"";position:absolute;left:10px;top:50%;width:8px;height:8px;margin-top:-4px;border-radius:50%;background:var(--green)}
+.hero-img{box-shadow:0 0 0 1px var(--line),0 14px 40px -18px rgba(var(--g2),.55)}
+.t-ico{animation:softGlow 3s ease-in-out infinite}
+.t-card:nth-child(2) .t-ico{animation-delay:.75s}.t-card:nth-child(3) .t-ico{animation-delay:1.5s}.t-card:nth-child(4) .t-ico{animation-delay:2.25s}
+.proof{box-shadow:inset 0 0 0 1px rgba(var(--g2),.18),0 0 26px -8px rgba(var(--g2),.45)}
+.proof .num{animation:textGlow 2.6s ease-in-out infinite}
+.col{transition:box-shadow .25s,border-color .25s,transform .25s}
+.col.sel{box-shadow:0 0 0 3px var(--blue-soft),0 0 22px 2px rgba(var(--g2),.45);animation:softGlow 2.4s ease-in-out infinite}
+.col:hover{transform:translateY(-2px)}
+.form{box-shadow:0 0 0 1px rgba(var(--g2),.12),0 12px 36px -14px rgba(var(--g2),.45)}
+.field input:focus,.field textarea:focus{outline:0;border-color:var(--blue);box-shadow:0 0 0 4px rgba(var(--g2),.18),0 0 16px rgba(var(--g2),.35)}
+.cod{box-shadow:0 0 18px -6px rgba(21,128,61,.45)}
+.wa{animation:greenGlow 2.2s ease-in-out infinite}
+.call{animation:softGlow 2.8s ease-in-out infinite}
+.sticky .btn{animation-duration:1.8s}
+@media (prefers-reduced-motion:reduce){.btn,.btn::before,.price,.free::before,.t-ico,.proof .num,.col.sel,.wa,.call{animation:none!important}}
+</style>
+</head>
+<body>
+<div class="page">
+
+<div class="strip">ক্যাশ অন ডেলিভারি · <b>আগে কোনো টাকা লাগবে না</b></div>
+
+<header class="hdr">
+  <div class="logo"><span class="d">DREAM</span> <span class="c">COMFORT</span></div>
+  <a class="call" href="tel:+8801887864604">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z"/></svg>
+    কল করুন
+  </a>
+</header>
+
+<div class="hero">
+  <span class="eyebrow">♥ গর্ভবতী মায়েদের জন্য বিশেষ ডিজাইন</span>
+  <h1>প্রিমিয়াম ডাবল লেয়ার <span>প্রেগনেন্সি পিলো সেট</span></h1>
+  <p class="sub">পিঠ-কোমরের আরাম আর সঠিক পাশ ফিরে ঘুম — সারারাত শান্তির ঘুমের জন্য।</p>
+
+  <div class="hero-img">
+    <img src="https://www.dreamcomfortbd.com/_next/image?url=%2Fhero-pillow.jpg&w=828&q=75" alt="প্রেগনেন্সি পিলো ব্যবহার করে ঘুমাচ্ছেন একজন মা" width="390" height="287">
+    <div class="tag"><svg class="tick" viewBox="0 0 24 24" fill="none" stroke="#15803D" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>১০০% কটন কাভার · ধোয়া যায়</div>
+  </div>
+
+  <div class="price-row">
+    <div class="price">৳৯২০<small>৬টি কালারে পাওয়া যাচ্ছে</small></div>
+    <div class="free">ফ্রি হোম ডেলিভারি</div>
+  </div>
+  <a class="btn" href="#order">এখনই অর্ডার করুন
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+  <div class="under-btn">
+    <span><svg class="tick" viewBox="0 0 24 24" fill="none" stroke="#15803D" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>অগ্রিম লাগবে না</span>
+    <span><svg class="tick" viewBox="0 0 24 24" fill="none" stroke="#15803D" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>সারা দেশে ডেলিভারি</span>
+  </div>
+</div>
+
+<div class="trust">
+  <div class="t-card"><div class="t-ico"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/></svg></div><div><b>ক্যাশ অন ডেলিভারি</b><span>দেখে-চেক করে টাকা দিন</span></div></div>
+  <div class="t-card"><div class="t-ico"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h11v9H3zM14 10h4l3 3v3h-7"/><circle cx="7" cy="18" r="1.8"/><circle cx="17" cy="18" r="1.8"/></svg></div><div><b>ফ্রি হোম ডেলিভারি</b><span>ঢাকায় ১–২, বাইরে ২–৩ দিন</span></div></div>
+  <div class="t-card"><div class="t-ico"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg></div><div><b>সহজ এক্সচেঞ্জ</b><span>ত্রুটি থাকলে ২৪ ঘণ্টায় জানান</span></div></div>
+  <div class="t-card"><div class="t-ico"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1v-6h3zM3 19a2 2 0 0 0 2 2h1v-6H3z"/></svg></div><div><b>সরাসরি সাপোর্ট</b><span>সকাল ৯টা – রাত ৯টা</span></div></div>
+</div>
+
+<div class="proof">
+  <div class="num">২,৬০০+</div>
+  <p>মায়ের ঘরে পৌঁছে গেছে ড্রিম কমফোর্ট পিলো<small>আগস্ট–ডিসেম্বর ২০২৬, কুরিয়ারে ডেলিভারড অর্ডার</small></p>
+</div>
+
+<section>
+  <div class="sec-h"><div class="k">কেন ড্রিম কমফোর্ট</div><h2>মায়ের আরাম, শিশুর নিরাপত্তা</h2></div>
+  <div class="why-img"><img src="https://www.dreamcomfortbd.com/_next/image?url=%2Fdc-why.jpg&w=828&q=75" alt="ড্রিম কমফোর্ট প্রেগনেন্সি পিলো সেট" width="390" height="390"></div>
+  <ul class="checks">
+    <li><svg class="tick" viewBox="0 0 24 24" fill="none" stroke="#15803D" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>সারারাত নিরবচ্ছিন্ন, গভীর আরামের ঘুম</li>
+    <li><svg class="tick" viewBox="0 0 24 24" fill="none" stroke="#15803D" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>পিঠ, কোমর ও ঘাড়ের চাপ কমাতে সাহায্য করে</li>
+    <li><svg class="tick" viewBox="0 0 24 24" fill="none" stroke="#15803D" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>বাম কাতে ঘুমানো সহজ করে — মা ও শিশুর জন্য আরামদায়ক</li>
+    <li><svg class="tick" viewBox="0 0 24 24" fill="none" stroke="#15803D" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>প্রেগনেন্সি থেকে বেবি ফিডিং — বহুমুখী ব্যবহার</li>
+    <li><svg class="tick" viewBox="0 0 24 24" fill="none" stroke="#15803D" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>নরম প্রিমিয়াম কটন কাভার — খুলে ধোয়া যায়</li>
+  </ul>
+</section>
+
+<section class="band">
+  <div class="sec-h"><div class="k">ব্যবহারে যা পাবেন</div><h2>কিভাবে সাহায্য করে?</h2></div>
+  <div class="how">
+    <div class="how-card"><img src="https://www.dreamcomfortbd.com/_next/image?url=%2Fhelp-sleep.png&w=256&q=75" alt=""><div><b>গভীর আরামের ঘুম</b><p>বারবার ঘুম না ভেঙে সারারাত এক টানা ঘুম — সকালে উঠবেন সতেজ।</p></div></div>
+    <div class="how-card"><img src="https://www.dreamcomfortbd.com/_next/image?url=%2Fhelp-pain.png&w=256&q=75" alt=""><div><b>ব্যথায় স্বস্তি</b><p>পুরো শরীরে সমান সাপোর্ট, তাই পিঠ-কোমরে চাপ কম পড়ে।</p></div></div>
+    <div class="how-card"><img src="https://www.dreamcomfortbd.com/_next/image?url=%2Fhelp-safety.png&w=256&q=75" alt=""><div><b>মা ও বেবির সুরক্ষা</b><p>সঠিক পাশের ভঙ্গিতে বিশ্রাম — মা ও গর্ভের শিশু দু'জনেই আরামে।</p></div></div>
+  </div>
+</section>
+
+<section>
+  <div class="sec-h"><div class="k">ক্রেতাদের কথা</div><h2>মায়েরা যা বলছেন</h2></div>
+  <div class="revs">
+    <div class="rev"><div class="stars">★★★★★</div><p>কোমরের ব্যথা অনেক কমেছে। কাপড়ও খুব নরম। ধন্যবাদ Dream Comfort!</p>
+      <div class="who"><div class="av">ন</div><div><b>Nusrat</b><div class="ver">✓ ভেরিফায়েড ক্রেতা</div></div></div></div>
+    <div class="rev"><div class="stars">★★★★★</div><p>ব্যবহারের পর অনেক আরাম পাচ্ছি।</p>
+      <div class="who"><div class="av">স</div><div><b>Sadia</b><div class="ver">✓ ভেরিফায়েড ক্রেতা</div></div></div></div>
+  </div>
+</section>
+
+<section class="band" id="colors">
+  <div class="sec-h"><div class="k">ধাপ ১</div><h2>আপনার পছন্দের কালার বেছে নিন</h2></div>
+  <div class="colors">
+    <div class="col sel"><img src="https://zsmcmofuiteovgvjaeds.supabase.co/storage/v1/object/public/product-images/1786355872813-545797.webp" alt=""><div class="nm">সুপার সফট (White)</div><div class="pr">৳৯২০</div></div>
+    <div class="col"><img src="https://zsmcmofuiteovgvjaeds.supabase.co/storage/v1/object/public/product-images/1786382685707-86496.jpg" alt=""><div class="nm">ক্লাসিক (Beige)</div><div class="pr">৳৮৫০</div></div>
+    <div class="col"><img src="https://zsmcmofuiteovgvjaeds.supabase.co/storage/v1/object/public/product-images/1786382541425-242809.jpg" alt=""><div class="nm">সুপার সফট (Light Green)</div><div class="pr">৳৯২০</div></div>
+    <div class="col"><img src="https://zsmcmofuiteovgvjaeds.supabase.co/storage/v1/object/public/product-images/1786382811292-804952.jpg" alt=""><div class="nm">প্রিমিয়াম (Pattern)</div><div class="pr">৳৮৯৯</div></div>
+    <div class="col"><img src="https://zsmcmofuiteovgvjaeds.supabase.co/storage/v1/object/public/product-images/1786382436949-765427.png" alt=""><div class="nm">সুপার সফট (Sky)</div><div class="pr">৳৯২০</div></div>
+    <div class="col"><img src="https://zsmcmofuiteovgvjaeds.supabase.co/storage/v1/object/public/product-images/1791565389185-572691.jpg" alt=""><div class="nm">প্রিমিয়াম (Sweet Green)</div><div class="pr">৳৯৫০</div></div>
+  </div>
+</section>
+
+<section id="order">
+  <div class="sec-h"><div class="k">ধাপ ২</div><h2>অর্ডার কনফার্ম করুন</h2></div>
+  <div class="form">
+    <h3>আপনার তথ্য দিন</h3>
+    <div class="hint">আমরা কল করে অর্ডার কনফার্ম করবো</div>
+    <label class="field"><span>আপনার নাম</span><input placeholder="যেমন: সুমাইয়া আক্তার"></label>
+    <label class="field"><span>মোবাইল নম্বর</span><input inputmode="numeric" placeholder="01XXXXXXXXX"></label>
+    <label class="field"><span>সম্পূর্ণ ঠিকানা</span><textarea placeholder="বাসা/গ্রাম, এলাকা, থানা, জেলা"></textarea></label>
+    <div class="qty"><b style="font-size:14px">পরিমাণ</b><div class="ctr"><button aria-label="কমান">−</button><div class="v">1</div><button aria-label="বাড়ান">+</button></div></div>
+    <div class="sum">
+      <div><span>সুপার সফট (White) × ১</span><span>৳৯২০</span></div>
+      <div><span>ডেলিভারি চার্জ</span><span class="g">ফ্রি</span></div>
+      <div class="tot"><span>সর্বমোট</span><span>৳৯২০</span></div>
+    </div>
+    <div class="cod"><svg class="tick" viewBox="0 0 24 24" fill="none" stroke="#15803D" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" style="margin-top:2px"><path d="M20 6 9 17l-5-5"/></svg><div><b>ক্যাশ অন ডেলিভারি</b> — পণ্য হাতে পেয়ে ডেলিভারিম্যানকে টাকা দেবেন। এখন কোনো টাকা দিতে হবে না।</div></div>
+    <button class="btn">অর্ডার কনফার্ম করুন <span class="amt">৳৯২০</span></button>
+    <div class="secure">🔒 আপনার তথ্য শুধু ডেলিভারির কাজে ব্যবহার হবে</div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="sec-h"><div class="k">প্রশ্ন ও উত্তর</div><h2>প্রায়ই জিজ্ঞাসিত প্রশ্ন</h2></div>
+  <div class="faq">
+    <details open><summary>টাকা কখন দিতে হবে?</summary><p>ক্যাশ অন ডেলিভারি — পণ্য হাতে পেয়ে দেখে-চেক করে তারপর টাকা দিবেন, কোনো অগ্রিম পেমেন্ট লাগবে না।</p></details>
+    <details><summary>এই পিলো সেট কি সব সাইজের জন্য উপযোগী?</summary><p>হ্যাঁ, অ্যাডজাস্টেবল ডিজাইনের কারণে গর্ভাবস্থার শুরু থেকে শেষ পর্যন্ত সব মায়ের জন্যই এটি আরামদায়ক।</p></details>
+    <details><summary>কিভাবে পরিষ্কার করবো?</summary><p>কভারটি জিপার দিয়ে খুলে হাতে বা মেশিনে সহজেই ধুয়ে নিতে পারবেন। ভেতরের ফাইবার শুকনো রাখুন।</p></details>
+    <details><summary>ডেলিভারি কত দিনের মধ্যে হয়?</summary><p>ঢাকায় ১–২ দিন এবং সারা বাংলাদেশে ২–৩ দিনের মধ্যে হোম ডেলিভারি পৌঁছে যায়।</p></details>
+    <details><summary>পণ্যে সমস্যা থাকলে কী করবো?</summary><p>হাতে পাওয়ার ২৪ ঘণ্টার মধ্যে আমাদের জানান — আমরা পণ্য পরিবর্তন করে দেব।</p></details>
+  </div>
+</section>
+
+<section>
+  <div class="support">
+    <b>কোনো প্রশ্ন আছে?</b>
+    <div class="ph">01887-864604</div>
+    <small>সকাল ৯টা – রাত ৯টা, প্রতিদিন</small>
+    <a class="wa" href="#">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="#fff"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm5.3 14.1c-.2.6-1.3 1.2-1.8 1.2-.5.1-1 .2-3.3-.7-2.8-1.1-4.6-4-4.7-4.2-.1-.2-1.1-1.5-1.1-2.8s.7-2 1-2.3c.2-.3.5-.3.7-.3h.5c.2 0 .4 0 .6.5l.8 2c.1.2.1.4 0 .5l-.3.5-.4.4c-.1.1-.3.3-.1.6.2.3.8 1.3 1.7 2.1 1.2 1 2.1 1.3 2.4 1.5.3.1.5.1.6-.1l.9-1c.2-.3.4-.2.6-.1l1.9.9c.3.1.5.2.5.3.1.1.1.6-.1 1.2z"/></svg>
+      WhatsApp এ মেসেজ করুন</a>
+  </div>
+</section>
+
+<footer>
+  <div class="logo" style="font-size:16px"><span class="d">DREAM</span> <span class="c">COMFORT</span></div>
+  সিরাজগঞ্জ, বাংলাদেশ · dreamcomfortbd.com<br>
+  <a href="#">রিটার্ন পলিসি</a> · <a href="#">প্রাইভেসি</a> · <a href="#">শর্তাবলী</a>
+</footer>
+
+</div>
+
+<div class="sticky">
+  <div class="p">৳৯২০<small>✓ ফ্রি ডেলিভারি</small></div>
+  <a class="btn" href="#order">অর্ডার করুন</a>
+</div>
+</body>
+</html>

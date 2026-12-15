@@ -135,7 +135,8 @@ export function ProductFunnel({
         {list.length > 1 && (
           <div id="product-picker" className="mt-4 scroll-mt-24">
             <label className="block text-center text-lg font-bold text-brand-dark mb-3">একটি কালার বেছে নিন 👇</label>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+            {/* One option per line: a square-cornered box with a radio dot. */}
+            <div role="radiogroup" aria-label="কালার" className="grid gap-2">
               {list.map((x) => (
                 <ProductChip key={x.id} p={x} on={x.id === selectedId} onSelect={() => { setSelectedId(x.id); setHasPicked(true); playSelect(); }} />
               ))}
@@ -195,23 +196,37 @@ export function ProductFunnel({
 }
 
 function ProductChip({ p, on, onSelect }: { p: FunnelProduct; on: boolean; onSelect: () => void }) {
+  const hasDiscount = p.compare_at_price != null && p.compare_at_price > p.price;
   return (
     <button
       type="button"
+      role="radio"
+      aria-checked={on}
       onClick={onSelect}
       className={
-        "flex w-full min-w-0 items-center gap-2 overflow-hidden rounded-2xl border p-2 text-left transition " +
-        (on ? "border-accent ring-4 ring-accent/15 bg-accent-soft" : "border-brand/15 hover:border-brand/40 bg-white")
+        "flex w-full min-w-0 items-center gap-3 overflow-hidden rounded-md border-2 p-2.5 text-left transition " +
+        (on ? "border-accent-dark bg-accent-soft" : "border-black/10 bg-white hover:border-accent/60")
       }
     >
+      {/* radio dot */}
+      <span
+        aria-hidden
+        className={
+          "grid h-5 w-5 shrink-0 place-items-center rounded-full border-2 bg-white transition-colors " +
+          (on ? "border-accent-dark" : "border-black/25")
+        }
+      >
+        <span className={"h-2.5 w-2.5 rounded-full bg-accent-dark transition-transform " + (on ? "scale-100" : "scale-0")} />
+      </span>
       {p.images[0] ? (
-        <Image src={p.images[0]} alt={p.name} width={44} height={44} sizes="44px" className="h-11 w-11 shrink-0 rounded-xl object-cover" />
+        <Image src={p.images[0]} alt={p.name} width={56} height={56} sizes="56px" className="h-14 w-14 shrink-0 rounded object-cover" />
       ) : (
-        <span className="h-11 w-11 shrink-0 rounded-xl bg-gradient-to-br from-brand-light to-accent-light" />
+        <span className="h-14 w-14 shrink-0 rounded bg-gradient-to-br from-brand-light to-accent-light" />
       )}
-      <span className="flex-1 min-w-0">
-        <span className="block text-sm font-medium leading-tight line-clamp-2">{p.name}</span>
-        <span className="block text-xs text-accent-dark font-bold">{taka(p.price)}</span>
+      <span className="min-w-0 flex-1 text-[15px] font-medium leading-snug line-clamp-2">{p.name}</span>
+      <span className="shrink-0 text-right">
+        <span className="block text-base font-bold text-accent-dark">{taka(p.price)}</span>
+        {hasDiscount && <span className="block text-xs text-black/40 line-through">{taka(p.compare_at_price as number)}</span>}
       </span>
     </button>
   );

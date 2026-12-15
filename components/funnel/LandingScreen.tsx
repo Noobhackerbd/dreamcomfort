@@ -238,12 +238,6 @@ export async function LandingScreen({
     <div className="-mt-6 relative overflow-x-clip">
       <LandingBodyClass />
 
-      <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden -z-10">
-        <div className="dc-blob absolute -top-10 -left-10 h-72 w-72 rounded-full bg-brand-light/40" />
-        <div className="dc-blob absolute top-40 -right-10 h-80 w-80 rounded-full bg-accent-light/40" style={{ animationDelay: "3s" }} />
-        <div className="dc-blob absolute top-[130vh] -left-16 h-80 w-80 rounded-full bg-accent-light/30" style={{ animationDelay: "1.5s" }} />
-      </div>
-
       {Hero}
 
       <div className="relative z-10 mx-auto max-w-6xl px-2 sm:px-3">
