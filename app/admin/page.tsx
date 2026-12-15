@@ -1,6 +1,7 @@
 // app/admin/page.tsx — admin dashboard (modern, English).
 import { getServerSupabase } from "@/lib/supabase/server";
 import { getSupabaseServerClient } from "@/lib/supabase/ssr-server";
+import { Suspense } from "react";
 import { taka } from "@/lib/format";
 import { Icon } from "@/components/admin/icons";
 import { ResetDailyButton } from "@/components/admin/ResetDailyButton";
@@ -63,9 +64,11 @@ async function getStats(rangeDays: number, cFrom?: string, cTo?: string) {
   const chartStart = new Date(chartStartMs).toISOString();
   const ordersFetchStart = new Date(Math.min(prevStartMs, chartStartMs)).toISOString();
 
-  const delProbe = await supabase.from("orders").select("deleted_at").limit(1);
+  const [delProbe, srcProbe] = await Promise.all([
+    supabase.from("orders").select("deleted_at").limit(1),
+    supabase.from("orders").select("source").limit(1),
+  ]);
   const hasTrash = !(delProbe.error && (delProbe.error as any).code === "42703");
-  const srcProbe = await supabase.from("orders").select("source").limit(1);
   const hasSource = !(srcProbe.error && (srcProbe.error as any).code === "42703");
   const ordersLive = (sel: string, opts?: any) => { let q: any = supabase.from("orders").select(sel, opts); if (hasTrash) q = q.is("deleted_at", null); return q; };
   const topItemsQuery = hasTrash
@@ -74,7 +77,7 @@ async function getStats(rangeDays: number, cFrom?: string, cTo?: string) {
   let todayItemsQuery: any = supabase.from("order_items").select("order_id, product_id, product_name, quantity, unit_price, products(images), orders!inner(created_at)").gte("orders.created_at", todayStartUtc);
   if (hasTrash) todayItemsQuery = todayItemsQuery.is("orders.deleted_at", null);
 
-  const [productsRes, ordersRes, pendingRes, twoRows, recentRes, lowStockRes, itemsRes, abandonedRes, bookedRes, visitWins, todayItemsRes, resetRes, scores] =
+  const [productsRes, ordersRes, pendingRes, twoRows, recentRes, lowStockRes, itemsRes, abandonedRes, bookedRes, visitWins, todayItemsRes, resetRes] =
     await Promise.all([
       supabase.from("products").select("id", { count: "exact", head: true }),
       ordersLive("id", { count: "exact", head: true }),
@@ -93,7 +96,6 @@ async function getStats(rangeDays: number, cFrom?: string, cTo?: string) {
       ]),
       todayItemsQuery,
       supabase.from("settings").select("value").eq("key", "dashboard_daily_reset").maybeSingle(),
-      cachedScores().catch(() => []),
     ]);
 
   const resetAt = (resetRes as any)?.data?.value?.at as string | undefined;
@@ -227,7 +229,6 @@ async function getStats(rangeDays: number, cFrom?: string, cTo?: string) {
     products: productsRes.count ?? 0, orders: ordersRes.count ?? 0, pending: pendingRes.count ?? 0, abandoned: abandonedRes.count ?? 0,
     revenueCur, revenueDelta, ordersDelta, total, confirmed, delivered, cancelled, confirmRate, cancelRate, deliveryRate: deliverySuccessRate, salesConfirmed, aov,
     todayOrders: todayOrders.length, todayRevenue, todayVisitors, visitorsCur, visitorsDelta, conversion, conversionDelta, returnRate, returned,
-    scores: (scores ?? []) as DayScore[],
     hourly, peakHour, peakLabel, peakVisits, bookedSoon, visitorsChart, visitsVsPurchases, sources, chart, topProducts, topAreas,
     recent: (recentRes.data ?? []) as any[], lowStock: (lowStockRes.data ?? []) as any[],
   };
@@ -269,9 +270,12 @@ function StatCard({ icon, iconBg, iconFg, num, label, delta, deltaSuffix, badge,
 }
 
 /** Today's 0–100 score with the last 14 days as small bars; links to the full Analytics page. */
-function ScoreStrip({ scores }: { scores: { day: string; score: number; partial: boolean; parts: { label: string; got: number; max: number }[] }[] }) {
+async function ScoreStrip() {
+  // Streams in on its own (cached 5 min), so a slow first calculation never holds up the dashboard.
+  const scores = (await cachedScores().catch(() => [])) as DayScore[];
   if (!scores?.length) return null;
-  const t = scores[scores.length - 1];
+  const last = scores[scores.length - 1];
+  const t = last.early && scores.length > 1 ? scores[scores.length - 2] : last;
   const g = grade(t.score);
   const weakest = [...t.parts].sort((a, b) => a.got / a.max - b.got / b.max)[0];
   return (
@@ -281,7 +285,7 @@ function ScoreStrip({ scores }: { scores: { day: string; score: number; partial:
         <span className="text-[10px] font-bold mt-0.5">/100</span>
       </div>
       <div className="min-w-0 flex-1">
-        <p className="text-[13px] font-bold">আজকের স্কোর · <span style={{ color: g.color }}>{g.label}</span></p>
+        <p className="text-[13px] font-bold">{t === last ? "আজকের স্কোর" : "গতকালের স্কোর"} · <span style={{ color: g.color }}>{g.label}</span></p>
         <p className="text-[12px] dc-muted truncate">সবচেয়ে দুর্বল: {weakest.label} ({Math.round(weakest.got)}/{weakest.max}) · বিস্তারিত Analytics-এ →</p>
         <div className="mt-2 flex items-end gap-[3px] h-7" aria-hidden>
           {scores.map((s) => (
@@ -325,17 +329,18 @@ function greeting(): string {
 export default async function AdminDashboard({ searchParams }: { searchParams?: { range?: string; from?: string; to?: string } }) {
   const custom = !!(searchParams?.from && searchParams?.to && isoRe.test(searchParams.from) && isoRe.test(searchParams.to));
   const rangeDays = custom ? 30 : [1, 7, 30].includes(Number(searchParams?.range)) ? Number(searchParams?.range) : 1;
-  const stats = await getStats(rangeDays, searchParams?.from, searchParams?.to);
+  // Owner name from the signed-in email local part (if it looks like a name) — read alongside the stats.
+  const nameP = (async () => {
+    try {
+      const sb = getSupabaseServerClient();
+      const { data: { user } } = await sb.auth.getUser();
+      const lp = (user?.email || "").split("@")[0];
+      if (lp && /^[a-zA-Z][a-zA-Z._-]{1,20}$/.test(lp) && !/\d/.test(lp)) return lp.split(/[._-]/)[0].replace(/^\w/, (c) => c.toUpperCase());
+    } catch {}
+    return "";
+  })();
+  const [stats, name] = await Promise.all([getStats(rangeDays, searchParams?.from, searchParams?.to), nameP]);
   const activeTab = (custom ? "custom" : String(rangeDays)) as "1" | "7" | "30" | "custom";
-
-  // Owner name from the signed-in email local part (if it looks like a name).
-  let name = "";
-  try {
-    const sb = getSupabaseServerClient();
-    const { data: { user } } = await sb.auth.getUser();
-    const lp = (user?.email || "").split("@")[0];
-    if (lp && /^[a-zA-Z][a-zA-Z._-]{1,20}$/.test(lp) && !/\d/.test(lp)) name = lp.split(/[._-]/)[0].replace(/^\w/, (c) => c.toUpperCase());
-  } catch {}
 
   const rangeSuffix = custom ? "vs prev period" : rangeDays === 1 ? "vs yesterday" : `vs prev ${rangeDays}d`;
   const maxArea = Math.max(1, ...stats.topAreas.map((a) => a.orders));
@@ -355,7 +360,7 @@ export default async function AdminDashboard({ searchParams }: { searchParams?: 
 
       <RangeTabs active={activeTab} from={searchParams?.from} to={searchParams?.to} />
 
-      <ScoreStrip scores={stats.scores} />
+      <Suspense fallback={<div className="dc-card dc-skeleton mb-4" style={{ height: 96 }} />}><ScoreStrip /></Suspense>
 
       {/* KPI grid */}
       <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-2.5 sm:gap-3">

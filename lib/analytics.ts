@@ -44,9 +44,9 @@ export async function fetchAllRows<T = any>(make: (head: boolean) => any, max = 
   const n = Math.min(head.count ?? 0, max);
   const pages = Math.ceil(n / PAGE);
   const out: T[] = [];
-  for (let i = 0; i < pages; i += 6) {
+  for (let i = 0; i < pages; i += 10) {
     const batch = await Promise.all(
-      Array.from({ length: Math.min(6, pages - i) }, (_, k) => make(false).range((i + k) * PAGE, (i + k) * PAGE + PAGE - 1)),
+      Array.from({ length: Math.min(10, pages - i) }, (_, k) => make(false).range((i + k) * PAGE, (i + k) * PAGE + PAGE - 1)),
     );
     for (const r of batch) if (r.data) out.push(...(r.data as T[]));
   }
@@ -116,21 +116,67 @@ export async function visitStats(windows: VisitWindow[]): Promise<VisitStats[]> 
   });
 }
 
-/** Browser-pixel event counts in a window (what Meta actually received from the page). */
-export async function eventCounts(names: string[], fromIso: string, toIso: string, source: "browser" | "server" = "browser"): Promise<Record<string, number>> {
+// ───────────────────────────── Pixel events ─────────────────────────────
+// events_log is big (~6k rows a day). Counting it with filters over weeks used to take 8–17 s
+// and even hit Postgres' statement timeout. With supabase-migration-analytics.sql (a
+// composite index + dc_event_counts) it is one fast grouped query. Without it we fall back
+// to per-event counts that are cut off after a few seconds, so a page never hangs on them.
+
+type EvRow = { day: string | null; event_name: string; source: string; n: number };
+
+async function eventRpc(fromIso: string, toIso: string, byDay: boolean): Promise<EvRow[] | null> {
+  const supabase = getServerSupabase();
+  const { data, error } = await supabase.rpc("dc_event_counts", { p_from: fromIso, p_to: toIso, p_by_day: byDay }).abortSignal(AbortSignal.timeout(8000));
+  if (error || !Array.isArray(data)) return null;
+  return (data as any[]).map((r) => ({ day: r.day ?? null, event_name: r.event_name, source: r.source, n: Number(r.n || 0) }));
+}
+
+/** Event counts in a window. `null` for a count that could not be read in time. */
+export async function eventCounts(names: string[], fromIso: string, toIso: string, source: "browser" | "server" = "browser"): Promise<Record<string, number | null>> {
+  const out: Record<string, number | null> = {};
+  const rows = await eventRpc(fromIso, toIso, false);
+  if (rows) {
+    for (const n of names) out[n] = rows.filter((r) => r.event_name === n && r.source === source).reduce((s, r) => s + r.n, 0);
+    return out;
+  }
   const supabase = getServerSupabase();
   const res = await Promise.all(
-    names.map((n) => supabase.from("events_log").select("id", { count: "exact", head: true }).eq("event_name", n).eq("source", source).gte("created_at", fromIso).lt("created_at", toIso)),
+    names.map((n) =>
+      supabase.from("events_log").select("id", { count: "exact", head: true }).eq("event_name", n).eq("source", source)
+        .gte("created_at", fromIso).lt("created_at", toIso).abortSignal(AbortSignal.timeout(3500))
+        .then((r) => r, () => ({ error: true, count: null }) as any),
+    ),
   );
-  const out: Record<string, number> = {};
-  names.forEach((n, i) => { out[n] = res[i].error ? 0 : res[i].count ?? 0; });
+  names.forEach((n, i) => { out[n] = res[i].error ? null : res[i].count ?? 0; });
   return out;
+}
+
+/** One event per Dhaka day (e.g. browser Purchase). null when it could not be read in time. */
+export async function eventsByDay(name: string, source: "browser" | "server", fromIso: string, toIso: string): Promise<Record<string, number> | null> {
+  const rows = await eventRpc(fromIso, toIso, true);
+  const out: Record<string, number> = {};
+  if (rows) {
+    for (const r of rows) if (r.event_name === name && r.source === source && r.day) out[r.day] = (out[r.day] || 0) + r.n;
+    return out;
+  }
+  const supabase = getServerSupabase();
+  try {
+    const { data, error } = await supabase.from("events_log").select("created_at").eq("event_name", name).eq("source", source)
+      .gte("created_at", fromIso).lt("created_at", toIso).order("created_at", { ascending: true }).limit(5000)
+      .abortSignal(AbortSignal.timeout(4000));
+    if (error || !data) return null;
+    for (const e of data as any[]) { const d = dhakaDay(e.created_at); out[d] = (out[d] || 0) + 1; }
+    return out;
+  } catch {
+    return null;
+  }
 }
 
 // ───────────────────────────── Daily score ─────────────────────────────
 
 export type ScorePart = { key: string; label: string; got: number; max: number; note: string };
-export type DayScore = { day: string; score: number; parts: ScorePart[]; orders: number; visitors: number; partial: boolean };
+export type DayScore = { day: string; score: number; parts: ScorePart[]; orders: number; visitors: number; partial: boolean;
+  /** today, but too early to judge (fewer than ~3 orders expected by now) */ early?: boolean };
 
 export function grade(score: number): { label: string; color: string; soft: string } {
   if (score >= 85) return { label: "দারুণ", color: "#15803d", soft: "#e7f6ec" };
@@ -147,7 +193,7 @@ const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
  * orders: rows with created_at, status, is_manual — covering at least days+14 days.
  * visitsByDay: unique visitors per Dhaka day. purchasesByDay: browser Purchase events per day.
  */
-export function dailyScores(orders: any[], visitsByDay: Record<string, number>, purchasesByDay: Record<string, number>, days = 14): DayScore[] {
+export function dailyScores(orders: any[], visitsByDay: Record<string, number>, purchasesByDay: Record<string, number> | null, days = 14): DayScore[] {
   const today = todayDhaka();
   const nowMs = Date.now();
   type Agg = { orders: number; cancelled: number; site: number; hourly: number[] };
@@ -194,19 +240,22 @@ export function dailyScores(orders: any[], visitsByDay: Record<string, number>, 
     const visits = visitsByDay[day] ?? 0;
     const conv = visits ? a.orders / visits : 0;
     const cancelRate = a.orders ? a.cancelled / a.orders : 0;
-    const purchases = purchasesByDay[day] ?? 0;
-    const trackRatio = a.site ? purchases / a.site : 1;
+    const purchases = purchasesByDay ? purchasesByDay[day] ?? 0 : 0;
+    const trackRatio = !purchasesByDay ? null : a.site ? purchases / a.site : 1;
 
     const parts: ScorePart[] = [
       { key: "orders", label: "অর্ডার", max: 30, got: avgOrders ? 30 * clamp01(a.orders / (avgOrders * share)) : a.orders ? 30 : 0, note: `${a.orders} টা (গড় ${Math.round(avgOrders * share)})` },
       { key: "conv", label: "কনভার্শন", max: 25, got: avgConv ? 25 * clamp01(conv / avgConv) : conv ? 25 : 0, note: `${(conv * 100).toFixed(1)}% (গড় ${(avgConv * 100).toFixed(1)}%)` },
       { key: "quality", label: "ক্যানসেল কম", max: 20, got: 20 * clamp01((0.4 - cancelRate) / 0.3), note: `${Math.round(cancelRate * 100)}% ক্যানসেল` },
-      { key: "track", label: "পিক্সেল ট্র্যাকিং", max: 15, got: 15 * clamp01(trackRatio / 0.9), note: a.site ? `${purchases}/${a.site} Purchase` : "সাইট অর্ডার নেই" },
+      { key: "track", label: "পিক্সেল ট্র্যাকিং", max: 15, got: trackRatio == null ? -1 : 15 * clamp01(trackRatio / 0.9), note: trackRatio == null ? "ডাটা পাওয়া যায়নি" : a.site ? `${purchases}/${a.site} Purchase` : "সাইট অর্ডার নেই" },
       { key: "traffic", label: "ভিজিটর", max: 10, got: avgVisits ? 10 * clamp01(visits / (avgVisits * share)) : visits ? 10 : 0, note: `${visits} (গড় ${Math.round(avgVisits * share)})` },
     ];
+    // Tracking unknown (events table too slow to read): score it like the other parts on average.
+    const tr = parts.find((p) => p.key === "track")!;
+    if (tr.got < 0) { const rest = parts.filter((p) => p !== tr); tr.got = 15 * (rest.reduce((x, p) => x + p.got, 0) / rest.reduce((x, p) => x + p.max, 0)); }
     for (const p of parts) p.got = Math.round(p.got * 10) / 10;
     const score = Math.round(parts.reduce((s, p) => s + p.got, 0));
-    return { day, score, parts, orders: a.orders, visitors: visits, partial };
+    return { day, score, parts, orders: a.orders, visitors: visits, partial, early: partial && avgOrders * share < 3 };
   });
 }
 
@@ -216,19 +265,13 @@ export async function scoreSnapshot(days = 14): Promise<DayScore[]> {
   const fromMs = dayStartMs(today) - (days + 14) * DAY_MS;
   const fromIso = new Date(fromMs).toISOString();
   const toIso = new Date(Date.now() + 60000).toISOString();
-  const supabase = getServerSupabase();
-  const [orders, [visits], purchases] = await Promise.all([
+  const [orders, [visits], pByDay] = await Promise.all([
     fetchOrders("id, created_at, status, is_manual", fromIso, toIso),
     visitStats([{ from: fromIso, to: toIso }]),
-    fetchAllRows<{ created_at: string }>((head) => {
-      const q: any = supabase.from("events_log").select("created_at", head ? { count: "exact", head: true } : undefined).eq("event_name", "Purchase").eq("source", "browser").gte("created_at", fromIso);
-      return head ? q : q.order("created_at", { ascending: true });
-    }),
+    eventsByDay("Purchase", "browser", fromIso, toIso),
   ]);
-  const pByDay: Record<string, number> = {};
-  for (const p of purchases) { const d = dhakaDay(p.created_at); pByDay[d] = (pByDay[d] || 0) + 1; }
   return dailyScores(orders, visits.byDay, pByDay, days);
 }
 
 /** scoreSnapshot cached for 5 minutes (shared by the Dashboard and the Analytics page). */
-export const cachedScores = unstable_cache(() => scoreSnapshot(14), ["dc-daily-score-v1"], { revalidate: 300 });
+export const cachedScores = unstable_cache(() => scoreSnapshot(14), ["dc-daily-score-v2"], { revalidate: 300 });
