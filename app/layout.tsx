@@ -89,7 +89,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <SiteMain>{children}</SiteMain>
 
         <HideOnAdmin>
-        <footer className="mt-10 border-t border-black/5 bg-white/60">
+        <footer className="dc-site-footer mt-10 border-t border-black/5 bg-white/60">
           <div className="mx-auto max-w-6xl px-4 py-8 grid grid-cols-2 gap-x-6 gap-y-7 sm:gap-x-8 md:grid-cols-4 md:gap-8 text-[13px]">
             <div className="col-span-2 md:col-span-1">
               <a href="/" className="inline-flex items-center" aria-label={STORE_NAME}>

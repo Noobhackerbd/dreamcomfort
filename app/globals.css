@@ -114,6 +114,9 @@ body.dc-motion .dc-cta-arrow { animation: dc-cta-nudge 1.4s ease-in-out infinite
   body.dc-motion .dc-cta-arrow { animation: none; }
 }
 
+/* Fresh landings carry their own compact footer (LandingFooter); hide the store footer. */
+body:has(.dc-theme-fresh) footer.dc-site-footer { display: none; }
+
 /* Landing pages: white by default; a theme (e.g. bee) can set its own. */
 body.dc-landing {
   background: var(--dc-landing-bg, #ffffff);

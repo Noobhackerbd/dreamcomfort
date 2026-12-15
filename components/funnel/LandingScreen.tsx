@@ -229,6 +229,7 @@ export async function LandingScreen({
   }
 
   return (
+    <>
     <div className="dc-theme-fresh -mt-6 relative overflow-x-clip">
       <LandingBodyClass />
 
@@ -495,7 +496,68 @@ export async function LandingScreen({
         </section>
       </div>
 
-      <div className="lg:hidden h-24" />
     </div>
+    <LandingFooter />
+    </>
+  );
+}
+
+/**
+ * Landing-page footer: a funnel has no store navigation to leak clicks to — just the
+ * brand, three trust points, how to reach us, and the policy links Meta ads require.
+ * It replaces the site footer on fresh-theme landings (hidden in globals.css), sits flush
+ * under the last section, and keeps clear of the sticky order button on phones.
+ */
+function LandingFooter() {
+  const year = new Date().getFullYear();
+  const trust = [
+    { t: "ক্যাশ অন ডেলিভারি", d: <><rect x="2" y="6" width="20" height="12" rx="2" /><circle cx="12" cy="12" r="2.5" /></> },
+    { t: "সারা দেশে হোম ডেলিভারি", d: <><path d="M3 7h11v9H3zM14 10h4l3 3v3h-7" /><circle cx="7" cy="18" r="1.8" /><circle cx="17" cy="18" r="1.8" /></> },
+    { t: "সরাসরি কাস্টমার সাপোর্ট", d: <><path d="M3 18v-6a9 9 0 0 1 18 0v6" /><path d="M21 19a2 2 0 0 1-2 2h-1v-6h3zM3 19a2 2 0 0 0 2 2h1v-6H3z" /></> },
+  ];
+  return (
+    <footer className="dc-theme-fresh -mx-4 -mb-8 border-t border-slate-200 bg-slate-50 px-5 pb-28 pt-8 text-center lg:pb-8">
+      <div className="mx-auto max-w-3xl">
+        <p className="font-display text-xl font-extrabold tracking-wide" aria-label="Dream Comfort">
+          <span className="text-[#2F90CC]">DREAM</span> <span className="text-[#F0A0C0]">COMFORT</span>
+        </p>
+        <p className="mt-1.5 text-[13px] text-slate-500">{STORE.tagline}</p>
+
+        <ul className="mt-5 grid grid-cols-3 gap-2">
+          {trust.map((x) => (
+            <li key={x.t} className="flex flex-col items-center gap-1.5">
+              <span className="grid h-10 w-10 place-items-center rounded-full bg-white text-brand-dark ring-1 ring-slate-200">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5" aria-hidden>{x.d}</svg>
+              </span>
+              <span className="text-[11.5px] font-semibold leading-tight text-slate-700">{x.t}</span>
+            </li>
+          ))}
+        </ul>
+
+        <div className="mt-6 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-[14px] font-semibold">
+          <a href={`tel:${STORE.phone}`} className="inline-flex items-center gap-1.5 text-slate-800 hover:text-brand-dark">
+            <svg viewBox="0 0 24 24" fill="currentColor" className="h-4 w-4 text-brand-dark" aria-hidden><path d="M6.6 10.8a15 15 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.24 11.4 11.4 0 0 0 3.6.58 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1 11.4 11.4 0 0 0 .58 3.6 1 1 0 0 1-.24 1z" /></svg>
+            {STORE.phone}
+          </a>
+          <a href={`https://wa.me/88${STORE.whatsapp}`} target="_blank" rel="noopener" className="inline-flex items-center gap-1.5 text-slate-800 hover:text-brand-dark">
+            <svg viewBox="0 0 24 24" fill="currentColor" className="h-4 w-4 text-[#1FA855]" aria-hidden><path d="M12 2a10 10 0 0 0-8.6 15l-1.3 4.7 4.8-1.3A10 10 0 1 0 12 2z" /></svg>
+            WhatsApp
+          </a>
+          <a href={STORE.facebook} target="_blank" rel="noopener" className="inline-flex items-center gap-1.5 text-slate-800 hover:text-brand-dark">
+            <svg viewBox="0 0 24 24" fill="currentColor" className="h-4 w-4 text-[#1877F2]" aria-hidden><path d="M22 12a10 10 0 1 0-11.6 9.9v-7H7.9V12h2.5V9.8c0-2.5 1.5-3.9 3.8-3.9 1.1 0 2.2.2 2.2.2v2.5h-1.3c-1.2 0-1.6.8-1.6 1.6V12h2.8l-.4 2.9h-2.3v7A10 10 0 0 0 22 12z" /></svg>
+            Facebook
+          </a>
+        </div>
+        <p className="mt-2 text-[12.5px] text-slate-500">📍 {STORE.address} · সকাল ৯টা – রাত ৯টা</p>
+
+        <nav aria-label="নীতিমালা" className="mt-5 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 border-t border-slate-200 pt-4 text-[12.5px] text-slate-500">
+          <a href="/return-policy" className="hover:text-slate-800">রিটার্ন পলিসি</a>
+          <a href="/privacy" className="hover:text-slate-800">প্রাইভেসি</a>
+          <a href="/terms" className="hover:text-slate-800">শর্তাবলী</a>
+          <a href="/contact" className="hover:text-slate-800">যোগাযোগ</a>
+        </nav>
+        <p className="mt-2 text-[12px] text-slate-400">© {year} Dream Comfort · সকল অধিকার সংরক্ষিত</p>
+      </div>
+    </footer>
   );
 }
