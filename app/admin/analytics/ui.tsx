@@ -24,7 +24,7 @@ export function Skeleton({ h = 220, title }: { h?: number; title?: string }) {
 
 export function Section({ title, hint, right, children, className = "" }: { title: string; hint?: string; right?: React.ReactNode; children: React.ReactNode; className?: string }) {
   return (
-    <section className={"dc-card p-4 sm:p-5 " + className}>
+    <section className={"dc-card min-w-0 p-4 sm:p-5 " + className}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 mb-3">
         <h2 className="font-display text-[15px] font-bold">{title}</h2>
         {right}

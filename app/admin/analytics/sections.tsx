@@ -4,8 +4,9 @@
 // the order numbers).
 import { getServerSupabase } from "@/lib/supabase/server";
 import { taka } from "@/lib/format";
-import { DAY_MS, dhakaDay, dhakaHour, todayDhaka, dayStartMs, weekdayOf, isLive, eventCounts, cachedScores, grade, type DayScore } from "@/lib/analytics";
-import { loadOrders, loadVisits, loadItems, loadMonthVisits, lastMonths, type Range, type O } from "./data";
+import { DAY_MS, dhakaDay, dhakaHour, todayDhaka, dayStartMs, weekdayOf, isLive, grade, type DayScore } from "@/lib/analytics";
+import { scoresNow } from "@/lib/analytics-store";
+import { loadOrders, loadVisits, loadItems, loadMonthVisits, loadEvents, lastMonths, type Range, type O } from "./data";
 import { Section, Delta, Kpi, LEVEL, rateColor, Table, WD_BN, WD_MINI, WD_ORDER, monthLabel, pct, delta, h12, ago, num } from "./ui";
 import { ScrollToEnd } from "./ScrollToEnd";
 
@@ -30,7 +31,7 @@ const inRange = (orders: O[], a: number, b: number) => orders.filter((o) => o.t 
 // ───────────────────────────── Score ─────────────────────────────
 
 export async function ScoreSection() {
-  const scores = (await cachedScores().catch(() => [])) as DayScore[];
+  const scores = (await scoresNow().catch(() => [])) as DayScore[];
   // Right after midnight there is too little of today to judge — show yesterday's final score.
   const last = scores[scores.length - 1];
   const today = last?.early && scores.length > 1 ? scores[scores.length - 2] : last;
@@ -76,13 +77,12 @@ export async function HealthSection({ r }: { r: Range }) {
   const supabase = getServerSupabase();
   const now = Date.now();
   const today = todayDhaka();
-  const nowIso = iso(now + 60000);
   const [{ orders }, [, , v8], todayB, todayS, weekB, lastVisit] = await Promise.all([
     loadOrders(r.histStartMs),
     loadVisits(r.startMs, r.endMs, r.prevStartMs, r.todayStartMs),
-    eventCounts(["PageView", "InitiateCheckout", "Purchase"], iso(r.todayStartMs), nowIso),
-    eventCounts(["PageView", "Purchase"], iso(r.todayStartMs), nowIso, "server"),
-    eventCounts(["InitiateCheckout", "Purchase"], iso(r.todayStartMs - 7 * DAY_MS), iso(r.todayStartMs)),
+    loadEvents(["PageView", "InitiateCheckout", "Purchase"], r.todayStartMs, now + 60000),
+    loadEvents(["PageView", "Purchase"], r.todayStartMs, now + 60000, "server"),
+    loadEvents(["InitiateCheckout", "Purchase"], r.todayStartMs - 7 * DAY_MS, r.todayStartMs),
     supabase.from("page_visits").select("created_at").order("created_at", { ascending: false }).limit(1).maybeSingle(),
   ]);
 
@@ -131,7 +131,7 @@ export async function HealthSection({ r }: { r: Range }) {
     const q = todayS.PageView / todayB.PageView;
     health.push({ level: q < 0.5 ? "bad" : q < 0.8 ? "warn" : "ok", title: "Server CAPI", detail: `PageView ব্রাউজার ${todayB.PageView} · সার্ভার ${todayS.PageView}`, href: "/admin/tracking" });
   }
-  if (todayB.Purchase == null) health.push({ level: "info", title: "পিক্সেল ডাটা", detail: "ইভেন্ট টেবিল বড় হওয়ায় সময়মতো পড়া যায়নি — supabase-migration-analytics.sql রান করুন", href: "/admin/tracking" });
+  if (todayB.Purchase == null) health.push({ level: "info", title: "পিক্সেল ডাটা", detail: "আজকের পিক্সেল ইভেন্ট এখনো গোনা হয়নি — কয়েক মিনিট পর আবার দেখুন", href: "/admin/tracking" });
   const stalePending = orders.filter((o) => o.status === "pending" && now - o.t > DAY_MS).length;
   health.push({ level: stalePending > 10 ? "bad" : stalePending > 0 ? "warn" : "ok", title: "২৪ ঘণ্টার বেশি পেন্ডিং", detail: stalePending ? `${stalePending}টা অর্ডার কল/কনফার্ম বাকি` : "সব অর্ডার সময়মতো হ্যান্ডেল হয়েছে", href: "/admin/orders?status=pending" });
   const stuck = orders.filter((o) => o.status === "shipped" && now - o.t > 7 * DAY_MS).length;
@@ -363,8 +363,8 @@ export async function FunnelSection({ r }: { r: Range }) {
   const [{ orders }, [vCur], ev, evPrev, abAll, abWon] = await Promise.all([
     loadOrders(r.histStartMs),
     loadVisits(r.startMs, r.endMs, r.prevStartMs, r.todayStartMs),
-    eventCounts(["ViewContent", "AddToCart", "InitiateCheckout", "Purchase"], iso(r.startMs), iso(r.endMs)),
-    eventCounts(["InitiateCheckout", "Purchase"], iso(r.prevStartMs), iso(r.startMs)),
+    loadEvents(["ViewContent", "AddToCart", "InitiateCheckout", "Purchase"], r.startMs, r.endMs),
+    loadEvents(["InitiateCheckout", "Purchase"], r.prevStartMs, r.startMs),
     supabase.from("abandoned_carts").select("id", { count: "exact", head: true }).gte("created_at", iso(r.startMs)).lt("created_at", iso(r.endMs)),
     supabase.from("abandoned_carts").select("id", { count: "exact", head: true }).gte("created_at", iso(r.startMs)).lt("created_at", iso(r.endMs)).not("order_id", "is", null),
   ]);
@@ -410,7 +410,7 @@ export async function FunnelSection({ r }: { r: Range }) {
             );
           })}
         </ul>
-        {ev.ViewContent == null && <p className="text-[11px] dc-muted mt-2">— = পিক্সেল ইভেন্ট টেবিল বড়, সময়মতো গোনা যায়নি। supabase-migration-analytics.sql রান করলে ঠিক হবে।</p>}
+        {ev.ViewContent == null && <p className="text-[11px] dc-muted mt-2">— = এই সময়ের কিছু দিনের পিক্সেল ইভেন্ট এখনো গোনা হয়নি (প্রতি ৫ মিনিটে আপনা-আপনি তৈরি হয়)।</p>}
         <div className="mt-3 grid grid-cols-3 gap-2 text-center">
           <div className="rounded-xl p-2" style={{ background: "var(--a-surface-2)" }}><p className="text-[11px] dc-muted">ফর্ম → অর্ডার</p><p className="font-extrabold tabular-nums">{checkout != null ? `${checkout}%` : "—"}</p><Delta v={checkout != null && checkoutPrev != null ? Math.round((checkout - checkoutPrev) * 10) / 10 : null} unit="pp" /></div>
           <div className="rounded-xl p-2" style={{ background: "var(--a-surface-2)" }}><p className="text-[11px] dc-muted">অ্যাবান্ডনড লিড</p><p className="font-extrabold tabular-nums">{abAll.count ?? 0}</p><p className="text-[11px] dc-muted">{abWon.count ?? 0} রিকভার</p></div>

@@ -18,6 +18,10 @@
     {
       "path": "/api/cron/chatbot-followup",
       "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/cron/analytics",
+      "schedule": "*/5 * * * *"
     }
   ]
 }

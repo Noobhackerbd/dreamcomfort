@@ -10,8 +10,10 @@ import { LiveVisitors } from "@/components/admin/LiveVisitors";
 import { RangeTabs } from "@/components/admin/RangeTabs";
 import { OrdersStatusChart, RevenueChart, VisitorsByHourChart, VisitsVsPurchasesChart } from "@/components/admin/DashboardCharts";
 import { SourceIcon, normalizeSource, SOURCE_LABEL, type SourceKind } from "@/components/admin/SourceIcon";
-// The daily score (cachedScores) looks at ~4 weeks of data — cached 5 minutes, not redone on every 30-second auto-refresh.
-import { fetchOrders, visitStats, cachedScores, grade, type DayScore } from "@/lib/analytics";
+// Orders, order lines and visitor numbers come from the pre-computed analytics store
+// (lib/analytics-store.ts), so the 30-second auto-refresh reads cached data, not big tables.
+import { grade, type DayScore } from "@/lib/analytics";
+import { ordersSince, cachedItems, historyStartMs, getRollups, visitsIn, scoresNow } from "@/lib/analytics-store";
 
 export const dynamic = "force-dynamic";
 
@@ -71,9 +73,6 @@ async function getStats(rangeDays: number, cFrom?: string, cTo?: string) {
   const hasTrash = !(delProbe.error && (delProbe.error as any).code === "42703");
   const hasSource = !(srcProbe.error && (srcProbe.error as any).code === "42703");
   const ordersLive = (sel: string, opts?: any) => { let q: any = supabase.from("orders").select(sel, opts); if (hasTrash) q = q.is("deleted_at", null); return q; };
-  const topItemsQuery = hasTrash
-    ? supabase.from("order_items").select("product_name, quantity, orders!inner(deleted_at)").is("orders.deleted_at", null)
-    : supabase.from("order_items").select("product_name, quantity");
   let todayItemsQuery: any = supabase.from("order_items").select("order_id, product_id, product_name, quantity, unit_price, products(images), orders!inner(created_at)").gte("orders.created_at", todayStartUtc);
   if (hasTrash) todayItemsQuery = todayItemsQuery.is("orders.deleted_at", null);
 
@@ -82,18 +81,16 @@ async function getStats(rangeDays: number, cFrom?: string, cTo?: string) {
       supabase.from("products").select("id", { count: "exact", head: true }),
       ordersLive("id", { count: "exact", head: true }),
       ordersLive("id", { count: "exact", head: true }).eq("status", "pending"),
-      fetchOrders("id, total, created_at, status, area, city, district" + (hasSource ? ", source" : ""), ordersFetchStart, new Date(winEndMs + 1).toISOString()),
+      ordersSince(Date.parse(ordersFetchStart)).then(({ rows }) => rows.filter((o) => o.t <= winEndMs).map((o) => ({
+        id: o.id, total: o.tot, created_at: new Date(o.t).toISOString(), status: o.st, area: o.loc, city: null, district: o.dist, source: hasSource ? o.src : null,
+      }))),
       ordersLive("id, order_number, customer_name, total, status, created_at").order("created_at", { ascending: false }).limit(8),
       supabase.from("products").select("id, name_bn, name_en, stock").lte("stock", 5).order("stock", { ascending: true }).limit(8),
-      topItemsQuery,
+      cachedItems(historyStartMs()),
       supabase.from("abandoned_carts").select("id", { count: "exact", head: true }).eq("status", "abandoned"),
       ordersLive("id, order_number, customer_name, customer_phone, booked_date, total, status").eq("is_booked", true).not("booked_date", "is", null).not("status", "in", "(delivered,cancelled,returned)").order("booked_date", { ascending: true }).limit(60),
       // Unique visitors: [0] daily chart window, [1] selected window (+ hours), [2] previous window.
-      visitStats([
-        { from: chartStart, to: new Date(winEndMs + 1).toISOString() },
-        { from: winStart, to: new Date(winEndMs + 1).toISOString() },
-        { from: prevStart, to: prevEnd },
-      ]),
+      getRollups().then((r) => [visitsIn(r, chartStartMs, winEndMs + 1), visitsIn(r, winStartMs, winEndMs + 1), visitsIn(r, prevStartMs, prevEndMs)]),
       todayItemsQuery,
       supabase.from("settings").select("value").eq("key", "dashboard_daily_reset").maybeSingle(),
     ]);
@@ -203,7 +200,8 @@ async function getStats(rangeDays: number, cFrom?: string, cTo?: string) {
     .map((b: any) => ({ id: b.id as string, order_number: b.order_number as string, name: b.customer_name as string, phone: b.customer_phone as string, date: b.booked_date as string, total: Number(b.total || 0), overdue: b.booked_date < today }));
 
   const qtyByName = new Map<string, number>();
-  for (const it of (itemsRes.data ?? []) as any[]) qtyByName.set(it.product_name, (qtyByName.get(it.product_name) || 0) + Number(it.quantity || 0));
+  // Top products over the cached ~13 months of order lines.
+  for (const [, ni, q] of itemsRes.rows) { const nm = itemsRes.names[ni]; qtyByName.set(nm, (qtyByName.get(nm) || 0) + q); }
   const topProducts = Array.from(qtyByName.entries()).sort((a, b) => b[1] - a[1]).slice(0, 5);
 
   const todayProdMap = new Map<string, { name: string; image: string | null; orders: Set<string>; qty: number; value: number }>();
@@ -272,7 +270,7 @@ function StatCard({ icon, iconBg, iconFg, num, label, delta, deltaSuffix, badge,
 /** Today's 0–100 score with the last 14 days as small bars; links to the full Analytics page. */
 async function ScoreStrip() {
   // Streams in on its own (cached 5 min), so a slow first calculation never holds up the dashboard.
-  const scores = (await cachedScores().catch(() => [])) as DayScore[];
+  const scores = (await scoresNow().catch(() => [])) as DayScore[];
   if (!scores?.length) return null;
   const last = scores[scores.length - 1];
   const t = last.early && scores.length > 1 ? scores[scores.length - 2] : last;

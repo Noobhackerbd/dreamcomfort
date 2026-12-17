@@ -54,8 +54,8 @@ export async function fetchAllRows<T = any>(make: (head: boolean) => any, max = 
 }
 
 /** Live (not trashed) orders created in [fromIso, toIso). */
-export async function fetchOrders(sel: string, fromIso: string, toIso: string): Promise<any[]> {
-  const supabase = getServerSupabase();
+export async function fetchOrders(sel: string, fromIso: string, toIso: string, client?: ReturnType<typeof getServerSupabase>): Promise<any[]> {
+  const supabase = client ?? getServerSupabase();
   const probe = await supabase.from("orders").select("deleted_at").limit(1);
   const hasTrash = !(probe.error && (probe.error as any).code === "42703");
   return fetchAllRows((head) => {
@@ -70,8 +70,8 @@ export type VisitStats = { unique: number; sessions: number; byDay: Record<strin
 
 /** Visitor stats for each window. One RPC per window when dc_visit_stats exists;
  *  otherwise one paged read covering all windows, split in memory. */
-export async function visitStats(windows: VisitWindow[]): Promise<VisitStats[]> {
-  const supabase = getServerSupabase();
+export async function visitStats(windows: VisitWindow[], client?: ReturnType<typeof getServerSupabase>): Promise<VisitStats[]> {
+  const supabase = client ?? getServerSupabase();
   const empty = (): VisitStats => ({ unique: 0, sessions: 0, byDay: {}, byHour: new Array(24).fill(0) });
 
   const viaRpc = await Promise.all(windows.map((w) => supabase.rpc("dc_visit_stats", { p_from: w.from, p_to: w.to })));
