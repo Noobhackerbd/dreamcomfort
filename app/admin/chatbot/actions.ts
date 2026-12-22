@@ -34,6 +34,7 @@ export async function loadChatbotAdmin() {
       model: s.model || CHATBOT_MODEL_DEFAULT,
       autoReply: s.autoReply,
       pauseAiOnManual: s.pauseAiOnManual,
+      orderWhenPaused: s.orderWhenPaused !== false,
       photoMatch: s.photoMatch !== false,
       handoffUnknown: s.handoffUnknown !== false,
       productCards: s.productCards !== false,
@@ -142,7 +143,7 @@ export async function saveTraining(input: {
  */
 export async function saveConnection(input: {
   pageAccessToken?: string; appSecret?: string; anthropicKey?: string; verifyToken: string;
-  appId?: string; fbConfigId?: string; model: string; autoReply: boolean; pauseAiOnManual: boolean; photoMatch?: boolean; productCards?: boolean; handoffUnknown?: boolean; maxReplyTokens: number; usdToBdt: number;
+  appId?: string; fbConfigId?: string; model: string; autoReply: boolean; pauseAiOnManual: boolean; orderWhenPaused?: boolean; photoMatch?: boolean; productCards?: boolean; handoffUnknown?: boolean; maxReplyTokens: number; usdToBdt: number;
   clear?: ("pageAccessToken" | "appSecret" | "anthropicKey")[];
 }) {
   await requireAdmin();
@@ -162,6 +163,7 @@ export async function saveConnection(input: {
   next.model = (input.model || CHATBOT_MODEL_DEFAULT).trim();
   next.autoReply = !!input.autoReply;
   next.pauseAiOnManual = !!input.pauseAiOnManual;
+  if (input.orderWhenPaused !== undefined) next.orderWhenPaused = !!input.orderWhenPaused;
   if (input.photoMatch !== undefined) next.photoMatch = !!input.photoMatch;
   if (input.productCards !== undefined) next.productCards = !!input.productCards;
   if (input.handoffUnknown !== undefined) next.handoffUnknown = !!input.handoffUnknown;

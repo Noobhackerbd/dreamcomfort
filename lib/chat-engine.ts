@@ -9,7 +9,7 @@ import {
   type ChatTurn, type ChatImage, type ChatbotSettings, type ProductCard,
 } from "@/lib/chatbot";
 import { withPhotos, splitPhotos } from "@/lib/chat-media";
-import { parseConfirmDetails, createChatOrder } from "@/lib/chat-orders";
+import { parseConfirmDetails, createChatOrder, orderWhileAiPaused } from "@/lib/chat-orders";
 
 export interface SendResult { ok: boolean; mid?: string; error?: string; code?: number }
 
@@ -121,7 +121,15 @@ export async function handleCustomerMessage(s: ChatbotSettings, ch: ChatChannel,
 
   // Stickers, videos, voice and files wait for a human. Photos go to the AI (if on).
   const aiCanRead = isPlainText || (photoUrls.length > 0 && s.photoMatch !== false);
-  if (!s.autoReply || !conv.ai_enabled || !aiCanRead) return;
+  if (!s.autoReply || !conv.ai_enabled || !aiCanRead) {
+    // The AI won't answer (someone is replying by hand, or the bot is off) — but if the
+    // customer has just sent their name, address and phone, still add the order.
+    if (isPlainText && baseText.trim()) {
+      const r = await orderWhileAiPaused(s, conv, baseText).catch((e) => `error: ${e?.message || e}`);
+      if (r === "created" || r === "failed" || r.startsWith("error")) console.log(`[${ch.name}] order while AI paused:`, r);
+    }
+    return;
+  }
 
   ch.typing?.(to, mid);
 

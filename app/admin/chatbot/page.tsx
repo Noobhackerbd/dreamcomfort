@@ -7,7 +7,7 @@ export const maxDuration = 60; // AI calls from the Test and Suggest buttons
 export default async function AdminChatbotPage({
   searchParams,
 }: {
-  searchParams: { tab?: string; fb?: string; fbmsg?: string };
+  searchParams: { tab?: string; fb?: string; fbmsg?: string; c?: string };
 }) {
   const initial = await loadChatbotAdmin();
   // Set when Facebook login sends the admin back here (see ./facebook/callback).
@@ -18,7 +18,7 @@ export default async function AdminChatbotPage({
       <p className="text-sm dc-muted mb-5">
         Answers your Facebook Page messages with AI, trained on your products and replies. Read every chat here and reply by hand whenever you want.
       </p>
-      <ChatbotAdmin initial={initial} startTab={searchParams.tab === "connect" ? "connect" : undefined} fb={fb} />
+      <ChatbotAdmin initial={initial} startTab={searchParams.tab === "connect" ? "connect" : undefined} fb={fb} openChat={searchParams.c} />
     </div>
   );
 }

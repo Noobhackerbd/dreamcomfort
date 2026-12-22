@@ -171,6 +171,7 @@ export interface ChatbotSettings {
   // ---- behaviour ----
   autoReply: boolean;      // master switch: AI answers new messages on its own
   pauseAiOnManual: boolean;// when you reply by hand, turn AI off for that chat
+  orderWhenPaused: boolean;// AI off in a chat (you are replying): still add the order when the customer sends their details
   photoMatch: boolean;     // recognise products in customer photos
   handoffUnknown: boolean; // when the AI doesn't know: stay silent, leave the chat for you
   productCards: boolean;   // send product photos with prices when asked
@@ -215,6 +216,7 @@ export const DEFAULT_CHATBOT: ChatbotSettings = {
   model: CHATBOT_MODEL_DEFAULT,
   autoReply: true,
   pauseAiOnManual: true,
+  orderWhenPaused: true,
   photoMatch: true,
   handoffUnknown: true,
   productCards: true,
@@ -682,12 +684,12 @@ export interface AiReplyResult {
   seen?: string;    // the AI's photo check ([[SEEN: …]]), removed from reply
 }
 
-function costOf(model: string, u: NonNullable<AiReplyResult["usage"]>): number {
+export function costOf(model: string, u: NonNullable<AiReplyResult["usage"]>): number {
   const p = PRICES[model] ?? PRICES[CHATBOT_MODEL_DEFAULT];
   return (u.input * p.in + u.cacheWrite * p.cacheWrite + u.cacheRead * p.cacheRead + u.output * p.out) / 1_000_000;
 }
 
-async function resolveKey(s: ChatbotSettings): Promise<string> {
+export async function resolveKey(s: ChatbotSettings): Promise<string> {
   if (s.anthropicKey.trim()) return s.anthropicKey.trim();
   if (process.env.ANTHROPIC_API_KEY) return process.env.ANTHROPIC_API_KEY;
   try {

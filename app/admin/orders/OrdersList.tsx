@@ -9,6 +9,7 @@ import { CarryBeeActions } from "./CarryBeeActions";
 import { CourierRatioChip } from "./CourierRatio";
 import { SourceIcon } from "@/components/admin/SourceIcon";
 import { OrderEditModal } from "./OrderEditModal";
+import { OrderChatButton } from "./OrderChat";
 import { CancelReasonModal } from "@/components/admin/CancelReasonModal";
 import { bulkTrashOrders, bulkRestoreOrders, bulkPurgeOrders, logCallAttempt, resetCallAttempts, refreshCarryBeeStatus, updateOrderStatus, resendToCarryBee, checkOrderAddress, checkAddressesBatch, applyAlignedAddress, revertAiAddress, logCallClick } from "./actions";
 import { addressText, type AddressCheck } from "@/lib/address-text";
@@ -595,6 +596,7 @@ export function OrdersList({ orders, cbReady, bdcReady, isTrash, canPurge = true
                     <div className="flex items-center gap-x-1.5 gap-y-0.5 flex-wrap min-w-0">
                       <button onClick={() => setEditId(o.id)} className="text-[13px] font-bold hover:underline">{o.order_number}</button>
                       <span title={`Source: ${o.source || "direct"}`} className="inline-flex shrink-0"><SourceIcon source={o.source} size={14} /></span>
+                      {(/messenger|m\.me|whatsapp/i.test(o.source || "") || /Messenger চ্যাট/.test(o.notes || "")) && <OrderChatButton orderId={o.id} orderNumber={o.order_number} />}
                       {!isTrash && <StatusPill id={o.id} value={o.status} compact orderNumber={o.order_number} />}
                       <span className="text-[10px] font-medium whitespace-nowrap" style={{ color: "var(--a-faint)" }}>· {bdDateTime(o.created_at)}</span>
                       {lastCalled && <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded-full" style={{ background: "#fbf1dd", color: "#a5710f" }}>Last call</span>}

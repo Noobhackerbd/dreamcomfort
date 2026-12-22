@@ -32,7 +32,7 @@ type Training = {
 type Connection = {
   pageAccessToken: string; appSecret: string; anthropicKey: string; verifyToken: string;
   appId: string; fbConfigId: string; fbAppFromEnv: boolean; page: FbPageInfo | null;
-  model: string; autoReply: boolean; pauseAiOnManual: boolean; photoMatch: boolean; productCards: boolean; handoffUnknown: boolean; maxReplyTokens: number; usdToBdt: number;
+  model: string; autoReply: boolean; pauseAiOnManual: boolean; orderWhenPaused: boolean; photoMatch: boolean; productCards: boolean; handoffUnknown: boolean; maxReplyTokens: number; usdToBdt: number;
   wa: { enabled: boolean; phoneNumberId: string; businessId: string; token: string; display: string };
 };
 type FbPageInfo = { id: string; name: string; by: string; at: string };
@@ -67,7 +67,8 @@ const ago = (iso?: string | null) => {
   return h < 24 ? `${h}h` : `${Math.round(h / 24)}d`;
 };
 
-export function ChatbotAdmin({ initial, startTab, fb }: { initial: Initial; startTab?: TabId; fb?: FbReturn }) {
+/** `openChat` = a conversation id to open in the inbox (the "চ্যাট" button on an order links here). */
+export function ChatbotAdmin({ initial, startTab, fb, openChat }: { initial: Initial; startTab?: TabId; fb?: FbReturn; openChat?: string }) {
   const [tab, setTab] = useState<TabId>(startTab ?? "inbox");
   const [training, setTraining] = useState<Training>(initial.training);
   const [conn, setConn] = useState<Connection>(initial.connection);
@@ -87,7 +88,7 @@ export function ChatbotAdmin({ initial, startTab, fb }: { initial: Initial; star
           </button>
         ))}
       </div>
-      {tab === "inbox" && <Inbox rate={conn.usdToBdt} />}
+      {tab === "inbox" && <Inbox rate={conn.usdToBdt} startOpen={openChat} />}
       {tab === "train" && <Train training={training} setTraining={setTraining} />}
       {tab === "replies" && <SavedReplies training={training} setTraining={setTraining} />}
       {tab === "connect" && <Connect conn={conn} setConn={setConn} fb={fb ?? null} />}
@@ -161,12 +162,12 @@ type MsgRow = {
   cost_usd: number | null; input_tokens: number | null; output_tokens: number | null; created_at: string;
 };
 
-function Inbox({ rate }: { rate: number }) {
+function Inbox({ rate, startOpen }: { rate: number; startOpen?: string }) {
   const [rows, setRows] = useState<ConvRow[]>([]);
   const [spend, setSpend] = useState<{ replies: number; costUsd: number } | null>(null);
   const [missing, setMissing] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(startOpen || null);
   const [msgs, setMsgs] = useState<MsgRow[]>([]);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
@@ -197,6 +198,8 @@ function Inbox({ rate }: { rate: number }) {
   }, [refreshList, refreshThread, openId]);
 
   useEffect(() => { threadRef.current?.scrollTo({ top: threadRef.current.scrollHeight }); }, [msgs.length, openId]);
+  // Opened from an order's chat button: load that conversation straight away.
+  useEffect(() => { if (startOpen) refreshThread(startOpen); }, [startOpen, refreshThread]);
 
   const open = rows.find((r) => r.id === openId) || null;
   const outside24h = open?.last_customer_at
@@ -1187,7 +1190,7 @@ function Connect({ conn, setConn, fb }: { conn: Connection; setConn: (c: Connect
       pageAccessToken: token, appSecret: secret, anthropicKey: aiKey,
       verifyToken: conn.verifyToken, appId: conn.appId, fbConfigId: conn.fbConfigId,
       model: conn.model, autoReply: conn.autoReply,
-      pauseAiOnManual: conn.pauseAiOnManual, photoMatch: conn.photoMatch, productCards: conn.productCards, handoffUnknown: conn.handoffUnknown, maxReplyTokens: conn.maxReplyTokens, usdToBdt: conn.usdToBdt,
+      pauseAiOnManual: conn.pauseAiOnManual, orderWhenPaused: conn.orderWhenPaused, photoMatch: conn.photoMatch, productCards: conn.productCards, handoffUnknown: conn.handoffUnknown, maxReplyTokens: conn.maxReplyTokens, usdToBdt: conn.usdToBdt,
     });
     setBusy(null);
     if (!r.ok) { setMsg(r.error || "Save failed."); return false; }
@@ -1249,6 +1252,10 @@ function Connect({ conn, setConn, fb }: { conn: Connection; setConn: (c: Connect
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={conn.pauseAiOnManual} onChange={(e) => set({ pauseAiOnManual: e.target.checked })} />
             When I reply by hand, pause the AI in that chat
+          </label>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={conn.orderWhenPaused} onChange={(e) => set({ orderWhenPaused: e.target.checked })} />
+            Even when AI is paused (I&apos;m replying), add the order automatically when the customer sends name, address and phone
           </label>
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={conn.photoMatch} onChange={(e) => set({ photoMatch: e.target.checked })} />
