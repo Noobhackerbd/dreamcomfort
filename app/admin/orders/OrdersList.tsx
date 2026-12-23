@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { taka, bdDateTime } from "@/lib/format";
 import { Icon } from "@/components/admin/icons";
 import { CarryBeeActions } from "./CarryBeeActions";
+import { isOurCourier } from "@/lib/courier-names";
 import { CourierRatioChip } from "./CourierRatio";
 import { SourceIcon } from "@/components/admin/SourceIcon";
 import { OrderEditModal } from "./OrderEditModal";
@@ -236,7 +237,7 @@ function agoLabel(ts: number): string {
   return `${Math.round(m / 60)}h ago`;
 }
 
-function CarryBeeStatusChip({ orderId, tracking, orderNumber, courierStatus, orderStatus }: { orderId: string; tracking: string; orderNumber: string; courierStatus?: string | null; orderStatus?: string }) {
+function CarryBeeStatusChip({ orderId, tracking, orderNumber, courierStatus, orderStatus, courier }: { orderId: string; tracking: string; orderNumber: string; courierStatus?: string | null; orderStatus?: string; courier?: string | null }) {
   const [status, setStatus] = useState<string | null>(null);
   const [checkedAt, setCheckedAt] = useState<number | null>(null);
   const [busy, setBusy] = useState(true);
@@ -270,10 +271,11 @@ function CarryBeeStatusChip({ orderId, tracking, orderNumber, courierStatus, ord
         onClick={() => load(true)}
         disabled={busy}
         className="inline-flex items-center gap-1 text-[11px] font-semibold px-1.5"
-        title={`CarryBee${checkedAt ? ` · checked ${agoLabel(checkedAt)}` : ""} · click to refresh`}
+        title={`${courier || "Courier"}${checkedAt ? ` · checked ${agoLabel(checkedAt)}` : ""} · click to refresh`}
         style={{ color: "#1f7a4d" }}
       >
         <Icon name="truck" className={"h-3.5 w-3.5 " + (busy ? "animate-spin" : "")} />
+        {courier === "Pathao" && <span className="rounded px-1 text-[10px] font-bold" style={{ background: "#fdecec", color: "#e11d48" }}>Pathao</span>}
         <span className="truncate max-w-[120px]">{status ? status : busy ? "Loading…" : err ? "No status" : "—"}</span>
         {checkedAt && <span style={{ opacity: 0.55, fontWeight: 500 }}>· {agoLabel(checkedAt)}</span>}
       </button>
@@ -292,7 +294,7 @@ function CarryBeeSendToggle({ cbReady, order }: { cbReady: boolean; order: Order
   const [open, setOpen] = useState(false);
   return (
     <span className="relative inline-flex">
-      <button type="button" onClick={() => setOpen((v) => !v)} className="dc-act dc-act-sm" title="Send to CarryBee">
+      <button type="button" onClick={() => setOpen((v) => !v)} className="dc-act dc-act-sm" title="কুরিয়ারে পাঠান">
         <Icon name="truck" className="h-4 w-4" />
       </button>
       {open && (
@@ -319,9 +321,9 @@ function CarryBeeSendToggle({ cbReady, order }: { cbReady: boolean; order: Order
 }
 
 function CarryBeeCell({ cbReady, order }: { cbReady: boolean; order: OrderRow }) {
-  const sent = order.courier === "CarryBee" && !!order.tracking_id;
+  const sent = isOurCourier(order.courier) && !!order.tracking_id;
   return sent
-    ? <CarryBeeStatusChip orderId={order.id} tracking={order.tracking_id} orderNumber={order.order_number} courierStatus={order.courier_status} orderStatus={order.status} />
+    ? <CarryBeeStatusChip orderId={order.id} tracking={order.tracking_id} orderNumber={order.order_number} courierStatus={order.courier_status} orderStatus={order.status} courier={order.courier} />
     : <CarryBeeSendToggle cbReady={cbReady} order={order} />;
 }
 
@@ -352,8 +354,8 @@ function ResendButton({ orderId, orderNumber, tracking, urgent }: { orderId: str
         <div className="fixed inset-0 z-[90] bg-black/50 flex items-center justify-center p-4" onClick={() => !busy && setOpen(false)}>
           <div className="dc-card w-full max-w-sm p-5" onClick={(e) => e.stopPropagation()}>
             <h3 className="font-bold text-lg mb-1">{orderNumber} আবার কুরিয়ারে পাঠাবেন?</h3>
-            <p className="text-sm dc-muted mb-2">একই নাম, ফোন, ঠিকানা আর টাকায় CarryBee-তে নতুন কনসাইনমেন্ট হবে। পুরনো আইডি <b className="font-mono">{tracking}</b> বাদ যাবে, নতুন লেবেল প্রিন্ট করতে হবে।</p>
-            <p className="text-xs mb-4" style={{ color: "#b45309" }}>পুরনো পার্সেল যদি CarryBee-তে এখনো চালু থাকে, দুইটা পার্সেল হয়ে যেতে পারে — শুধু রিজেক্ট/বাতিল হলে পাঠান।</p>
+            <p className="text-sm dc-muted mb-2">একই নাম, ফোন, ঠিকানা আর টাকায় একই কুরিয়ারে নতুন কনসাইনমেন্ট হবে। পুরনো আইডি <b className="font-mono">{tracking}</b> বাদ যাবে, নতুন লেবেল প্রিন্ট করতে হবে।</p>
+            <p className="text-xs mb-4" style={{ color: "#b45309" }}>পুরনো পার্সেল যদি কুরিয়ারে এখনো চালু থাকে, দুইটা পার্সেল হয়ে যেতে পারে — শুধু রিজেক্ট/বাতিল হলে পাঠান।</p>
             {err && <p className="text-sm text-red-600 mb-3">{err}</p>}
             <div className="flex justify-end gap-2">
               <button onClick={() => setOpen(false)} disabled={busy} className="dc-btn">বাতিল</button>

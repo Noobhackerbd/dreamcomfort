@@ -14,7 +14,7 @@
 //   • A parcel we had as returned that later shows Delivered → flag "late_delivered", and
 //     it leaves the Returns list (status becomes delivered).
 
-import { getParcelStatus } from "@/lib/carrybee";
+import { parcelStatusVia } from "@/lib/couriers";
 import { sendStatusSms } from "@/lib/order-courier";
 
 export type CourierStatus =
@@ -35,10 +35,13 @@ export const MISSED_PICKUP_HOURS = 20;
 /** Raw courier text that the old matcher wrongly treated as delivered. */
 export const MISREAD_DELIVERED = /assigned for delivery|out for delivery/i;
 
-/** Map a courier's free-text status (CarryBee order_status / transfer_status) → canonical. */
+/** Map a courier's free-text status (CarryBee order_status / transfer_status, Pathao
+ *  order_status_slug with _ as spaces) → canonical. */
 export function normalizeCourierStatus(raw?: string | null): CourierStatus {
   const s = (raw || "").toLowerCase().replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
   if (!s) return "unknown";
+  // Pathao: "Payment Invoice" comes after a delivery is paid out; "Paid Return" after a return.
+  if (/payment invoice|invoiced/.test(s)) return "delivered";
   // Failed / pending attempts first, so "delivery failed" or "undelivered" never count as delivered.
   if (/undeliver|not deliver|deliver(y)? (fail|attempt|reschedul|pending)|reschedul/.test(s)) return "in_transit";
   // On the way back but not yet handed to us — keep checking.
@@ -133,7 +136,7 @@ export async function refreshOneOrderStatus(supabase: any, order: TrackableOrder
   const consignment = (order.tracking_id || "").trim();
   if (!consignment) return { id, ok: false, skipped: "no-consignment" };
 
-  const res = await getParcelStatus(consignment);
+  const res = await parcelStatusVia(order.courier, consignment);
   if (!res.ok) return { id, ok: false, error: res.error || "status fetch failed" };
   if (!res.status) return { id, ok: false, error: "courier returned no status" }; // never guess
 

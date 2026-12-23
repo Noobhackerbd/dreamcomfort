@@ -1,5 +1,6 @@
 "use server";
 
+import { phoneVariantsOf } from "@/lib/phone";
 import { getServerSupabase } from "@/lib/supabase/server";
 import { requireAdmin } from "@/lib/admin-auth";
 import { revalidatePath } from "next/cache";
@@ -27,7 +28,7 @@ export async function getCustomerOrders(phone: string): Promise<
   let res = await supabase
     .from("orders")
     .select("id, order_number, status, total, created_at, is_booked")
-    .eq("customer_phone", p)
+    .in("customer_phone", phoneVariantsOf(p))
     .is("deleted_at", null)
     .order("created_at", { ascending: false })
     .limit(100);
@@ -35,7 +36,7 @@ export async function getCustomerOrders(phone: string): Promise<
     res = await supabase
       .from("orders")
       .select("id, order_number, status, total, created_at, is_booked")
-      .eq("customer_phone", p)
+      .in("customer_phone", phoneVariantsOf(p))
       .order("created_at", { ascending: false })
       .limit(100);
   }

@@ -1,6 +1,6 @@
 import { getServerSupabase } from "@/lib/supabase/server";
 import { notFound } from "next/navigation";
-import { carrybeeConfigured } from "@/lib/carrybee";
+import { courierInfo } from "@/lib/couriers";
 import { OrderPanel, type PanelItem } from "./OrderPanel";
 
 export const dynamic = "force-dynamic";
@@ -14,7 +14,7 @@ export default async function OrderDetail({ params }: { params: { id: string } }
     .single();
   if (!order) notFound();
 
-  const cbReady = await carrybeeConfigured();
+  const cbReady = await courierInfo().then((i) => i.ready[i.active]);
 
   const items: PanelItem[] = (order.order_items ?? [])
     .slice()

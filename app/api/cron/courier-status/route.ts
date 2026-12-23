@@ -1,5 +1,5 @@
 // app/api/cron/courier-status/route.ts
-// Hourly re-check of each order's CarryBee courier status.
+// Hourly re-check of each order's courier status (CarryBee and Pathao).
 //
 // Each run checks, in this order (several parcels at a time, within ~50s):
 //   1. Fix-ups — orders the old matcher marked delivered from "Assigned for delivery".
@@ -14,7 +14,8 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { getServerSupabase } from "@/lib/supabase/server";
-import { carrybeeConfigured } from "@/lib/carrybee";
+import { courierInfo } from "@/lib/couriers";
+import { COURIER_NAMES } from "@/lib/courier-names";
 import { refreshOneOrderStatus, type RefreshOutcome } from "@/lib/courier-status";
 import { sendAdminPush } from "@/lib/push";
 
@@ -44,8 +45,10 @@ export async function GET(req: NextRequest) {
   if (!authorized(req)) {
     return NextResponse.json({ ok: false, error: "unauthorized (set CRON_SECRET and pass it)" }, { status: 401 });
   }
-  if (!(await carrybeeConfigured())) {
-    return NextResponse.json({ ok: true, skipped: "CarryBee not configured" });
+  const info = await courierInfo();
+  const couriers = COURIER_NAMES.filter((c) => info.ready[c]);
+  if (!couriers.length) {
+    return NextResponse.json({ ok: true, skipped: "no courier configured" });
   }
 
   const started = Date.now();
@@ -57,7 +60,7 @@ export async function GET(req: NextRequest) {
   const hasCol = !probe.error;
 
   const base = () =>
-    supabase.from("orders").select(COLS).eq("courier", "CarryBee").not("tracking_id", "is", null).is("deleted_at", null);
+    supabase.from("orders").select(COLS).in("courier", couriers).not("tracking_id", "is", null).is("deleted_at", null);
 
   const groups: { name: string; q: any }[] = [];
   if (hasCol) {

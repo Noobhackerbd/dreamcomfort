@@ -127,7 +127,7 @@ export function DispatchDesk() {
             <span className="dp-alert-ic">!</span>
             <div>
               <p className="t">কুরিয়ার এন্ট্রি দেয়নি · <span className="dp-num">{noEntry.length}</span> টা পার্সেল</p>
-              <p className="s">হ্যান্ডওভারের ২ ঘণ্টা পরও CarryBee-তে “Pickup requested” দেখাচ্ছে। রাইডার/হাবকে জানান।</p>
+              <p className="s">হ্যান্ডওভারের ২ ঘণ্টা পরও কুরিয়ারে “Pickup requested” দেখাচ্ছে। রাইডার/হাবকে জানান।</p>
             </div>
           </div>
           <ul className="dp-alert-list">
@@ -169,7 +169,7 @@ export function DispatchDesk() {
               <input type="date" value={date} max={bdDate()} onChange={(e) => e.target.value && setDate(e.target.value)} aria-label="তারিখ" />
             </div>
             <button className="dp-recheck" onClick={recheck} disabled={checking || waitingEntry.length === 0}>
-              {checking ? "চেক হচ্ছে…" : "↻ CarryBee স্ট্যাটাস চেক"}
+              {checking ? "চেক হচ্ছে…" : "↻ কুরিয়ার স্ট্যাটাস চেক"}
             </button>
           </div>
         </div>
@@ -220,7 +220,7 @@ function Result({ r }: { r: DispatchResult | null }) {
         <span className="ic">✓</span>
         <p className="t dp-num">{r.order.order_number} · Shipped</p>
         <p className="s">{r.order.customer_name}{r.order.pieces ? ` · ${r.order.pieces} পিস` : ""}</p>
-        <p className="s">CarryBee: <b>{r.order.courier_last_raw || "—"}</b>{wait ? " — কুরিয়ার এখনো এন্ট্রি দেয়নি" : ""}</p>
+        <p className="s">কুরিয়ার: <b>{r.order.courier_last_raw || "—"}</b>{wait ? " — কুরিয়ার এখনো এন্ট্রি দেয়নি" : ""}</p>
       </div>
     );
   }

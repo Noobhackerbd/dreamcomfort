@@ -2,7 +2,9 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { isOurCourier, COURIER_ICON, type CourierInfo, type CourierName } from "@/lib/courier-names";
 import {
+  getCourierInfo,
   sendToCarryBee,
   sendToCarryBeeCustom,
   refreshCarryBeeStatus,
@@ -27,6 +29,19 @@ export interface CbOrder {
 
 interface Opt { id: number; name: string }
 
+// One lookup per page load: which courier is switched on in Settings, which are set up.
+let infoPromise: Promise<CourierInfo> | null = null;
+export function useCourierInfo(): CourierInfo | null {
+  const [info, setInfo] = useState<CourierInfo | null>(null);
+  useEffect(() => {
+    if (!infoPromise) infoPromise = getCourierInfo().catch(() => { infoPromise = null; return null as any; });
+    let live = true;
+    infoPromise.then((i) => { if (live && i) setInfo(i); });
+    return () => { live = false; };
+  }, []);
+  return info;
+}
+
 export function CarryBeeActions({
   order,
   configured,
@@ -37,19 +52,23 @@ export function CarryBeeActions({
   compact?: boolean;
 }) {
   const router = useRouter();
-  const sent = order.courier === "CarryBee" && !!order.trackingId;
+  const sent = isOurCourier(order.courier) && !!order.trackingId;
+  const info = useCourierInfo();
+  const active: CourierName = info?.active ?? "CarryBee";
+  const other: CourierName = active === "CarryBee" ? "Pathao" : "CarryBee";
+  const activeReady = info ? info.ready[active] : configured;
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [modal, setModal] = useState(false);
 
-  async function directSend() {
+  async function directSend(courier: CourierName) {
     setBusy(true); setErr(null); setMsg(null);
-    const res = await sendToCarryBee(order.id);
+    const res = await sendToCarryBee(order.id, courier);
     setBusy(false);
     if (!res.ok) return setErr(res.error ?? "ব্যর্থ।");
-    setMsg(`পাঠানো হয়েছে ✓ ${res.consignmentId}`);
+    setMsg(`${courier}-এ পাঠানো হয়েছে ✓ ${res.consignmentId}`);
     router.refresh();
   }
 
@@ -64,7 +83,9 @@ export function CarryBeeActions({
   if (sent) {
     return (
       <div className={compact ? "text-xs space-y-1" : "text-sm space-y-2"}>
-        <div className="rounded-md bg-gray-100 px-2 py-1 font-mono inline-block">{order.trackingId}</div>
+        <div className="rounded-md bg-gray-100 px-2 py-1 font-mono inline-block">
+          <span className="font-sans font-semibold mr-1">{COURIER_ICON[order.courier as CourierName]} {order.courier}</span>{order.trackingId}
+        </div>
         {status && <div>স্ট্যাটাস: <b>{status}</b></div>}
         <div className="flex gap-2">
           {(!order.status || order.status === "confirmed") ? (
@@ -92,21 +113,32 @@ export function CarryBeeActions({
     <div className={compact ? "space-y-1.5" : "space-y-2"}>
       <div className="flex flex-col gap-1.5">
         <button
-          onClick={() => setModal(true)}
-          disabled={!configured}
-          className="rounded-lg bg-blue-600 text-white px-3 py-1.5 text-sm font-medium hover:bg-blue-700 disabled:opacity-50"
-        >
-          Send to CarryBee
-        </button>
-        <button
-          onClick={directSend}
-          disabled={busy || !configured}
+          onClick={() => directSend(active)}
+          disabled={busy || !activeReady}
           className="rounded-lg bg-amber-500 text-white px-3 py-1.5 text-sm font-medium hover:bg-amber-600 disabled:opacity-50"
         >
-          {busy ? "..." : "Direct Send to CarryBee"}
+          {busy ? "..." : `${COURIER_ICON[active]} Direct Send to ${active}`}
         </button>
+        {info?.ready[other] && (
+          <button
+            onClick={() => directSend(other)}
+            disabled={busy}
+            className="rounded-lg border px-3 py-1.5 text-sm font-medium hover:border-brand disabled:opacity-50"
+          >
+            {COURIER_ICON[other]} {other}-এ পাঠান
+          </button>
+        )}
+        {(info ? info.ready.CarryBee : configured) && (
+          <button
+            onClick={() => setModal(true)}
+            className="rounded-lg border px-3 py-1.5 text-xs font-medium hover:border-brand"
+            title="নাম, ঠিকানা, ওজন, এলাকা বদলে CarryBee-তে পাঠান"
+          >
+            🐝 CarryBee (ফর্ম দিয়ে)
+          </button>
+        )}
       </div>
-      {!configured && <p className="text-[11px] text-amber-600">CarryBee কনফিগার করা নেই</p>}
+      {!activeReady && <p className="text-[11px] text-amber-600">{active} কনফিগার করা নেই</p>}
       {msg && <p className="text-xs text-green-700">{msg}</p>}
       {err && <p className="text-xs text-red-600">{err}</p>}
 

@@ -14,7 +14,10 @@ import { fetchCourierRatio, refreshAndCacheCourierRatio, type CourierRatio } fro
 import { toLocalBdPhone } from "@/lib/carrybee";
 import { markLeadConverted } from "@/app/checkout/lead-actions";
 import { revalidatePath } from "next/cache";
-import { setOrderStatus, pushOrderToCarryBee, resendOrderToCarryBee } from "@/lib/order-courier";
+import { bdLocal, phoneForStorage, phoneVariantsOf } from "@/lib/phone";
+import { setOrderStatus, pushOrderToCourier, resendOrderToCarryBee } from "@/lib/order-courier";
+import { parcelStatusVia, courierInfo, type CourierName } from "@/lib/couriers";
+import { COURIER_NAMES } from "@/lib/courier-names";
 import { recentOrdersForPhone, confirmBlockedBy, blockedMessage, cancelPendingSiblings, LIVE_STATUSES } from "@/lib/order-duplicates";
 import { checkOrderAddressById, queueAddressCheck, addressText, type AddressCheck } from "@/lib/address-check";
 
@@ -99,7 +102,7 @@ export async function getPrintQueue() {
     supabase
       .from("orders")
       .select(cols)
-      .eq("courier", "CarryBee")
+      .in("courier", COURIER_NAMES)
       .eq("label_printed", false)
       .not("tracking_id", "is", null)
       .eq("status", "confirmed") // labels print only for confirmed orders
@@ -200,7 +203,7 @@ export async function getPrintedProductCounts() {
   let res: { data: any[] | null; error: any } = await supabase
     .from("orders")
     .select(cols + ", label_printed_at")
-    .eq("courier", "CarryBee")
+    .in("courier", COURIER_NAMES)
     .eq("label_printed", true)
     .gte("label_printed_at", cutoff);
 
@@ -211,7 +214,7 @@ export async function getPrintedProductCounts() {
     res = await supabase
       .from("orders")
       .select(cols)
-      .eq("courier", "CarryBee")
+      .in("courier", COURIER_NAMES)
       .eq("label_printed", true);
   }
   if (res.error) return { ok: false, error: res.error.message, products: [] as any[], totalLabels: 0, scopedToday, firstPrintAt: null as string | null };
@@ -253,11 +256,12 @@ export async function updateOrderCourier(
   return { ok: true };
 }
 
-/** Send an order to CarryBee courier — creates a consignment and stores it on the order. */
-export async function sendToCarryBee(orderId: string) {
+/** Send an order to a courier (the one switched on in Settings, or the one picked) — creates
+ *  a consignment and stores it on the order. */
+export async function sendToCarryBee(orderId: string, courier?: CourierName) {
   const me = await requireStaff();
-  const res = await pushOrderToCarryBee(orderId);
-  await logOrderActivity(me, orderId, "carrybee", { ok: (res as any)?.ok !== false, consignment: (res as any)?.consignmentId ?? null, error: (res as any)?.error ?? null });
+  const res = await pushOrderToCourier(orderId, courier ? { courier: courier === "Pathao" ? "Pathao" : "CarryBee" } : {});
+  await logOrderActivity(me, orderId, "carrybee", { ok: (res as any)?.ok !== false, courier: (res as any)?.courier ?? courier ?? null, consignment: (res as any)?.consignmentId ?? null, error: (res as any)?.error ?? null });
   revalidatePath(`/admin/orders/${orderId}`);
   revalidatePath("/admin/orders");
   return res;
@@ -288,8 +292,8 @@ export async function sendToCarryBeeCustom(orderId: string, form: CarryBeeForm) 
     .eq("id", orderId)
     .single();
   if (!order) return { ok: false, error: "অর্ডার পাওয়া যায়নি।" };
-  if (order.tracking_id && order.courier === "CarryBee") {
-    return { ok: false, error: `ইতিমধ্যে পাঠানো হয়েছে (${order.tracking_id})।` };
+  if (order.tracking_id && COURIER_NAMES.includes(order.courier)) {
+    return { ok: false, error: `ইতিমধ্যে ${order.courier}-এ পাঠানো হয়েছে (${order.tracking_id})।` };
   }
 
   const res = await createParcel({
@@ -375,11 +379,18 @@ export async function getCourierRatio(
   return { ok: true, data: res.data, checkedAt, cached: false };
 }
 
-/** Fetch the latest CarryBee status for an order's consignment. */
+/** Which courier is switched on and which are set up (for the order screens). */
+export async function getCourierInfo() {
+  await requireStaff();
+  return courierInfo();
+}
+
+/** Fetch the latest status for a consignment from the courier it was booked with. */
 export async function refreshCarryBeeStatus(consignmentId: string) {
   const me = await requireStaff();
-  const res = await getParcelStatus(consignmentId);
-  return res;
+  const supabase = getServerSupabase();
+  const { data } = await supabase.from("orders").select("courier").eq("tracking_id", consignmentId).limit(1).maybeSingle();
+  return parcelStatusVia(data?.courier, consignmentId);
 }
 
 export async function cbCities() {
@@ -419,7 +430,7 @@ export async function saveOrderInfo(
 
   const patch: Record<string, unknown> = {
     customer_name: info.customer_name.trim(),
-    customer_phone: info.customer_phone.trim(),
+    customer_phone: phoneForStorage(info.customer_phone),
     customer_email: info.customer_email?.trim() || null,
     address_line: info.address_line.trim(),
     area: info.area?.trim() || null,
@@ -577,14 +588,9 @@ export async function bulkPurgeOrders(orderIds: string[], code: string) {
   return { ok: true, count: ids.length };
 }
 
-/** Normalize a BD phone to 8801XXXXXXXXX for storage. */
+/** A BD phone as stored on orders: 01XXXXXXXXX (lib/phone.ts). */
 function normalizeBdPhone(raw: string): string {
-  let d = (raw || "").replace(/\D/g, "");
-  if (d.startsWith("00")) d = d.slice(2);
-  if (d.startsWith("0")) d = "88" + d;
-  else if (d.startsWith("1")) d = "880" + d;
-  else if (!d.startsWith("880")) d = "880" + d;
-  return d;
+  return phoneForStorage(raw);
 }
 
 export interface ManualOrderInput {
@@ -610,7 +616,7 @@ export async function createManualOrder(input: ManualOrderInput) {
   const me = await requireStaff();
   const name = (input.name || "").trim();
   const address = (input.address || "").trim();
-  const phoneDigits = (input.phone || "").replace(/\D/g, "");
+  const phoneDigits = (bdLocal(input.phone) ?? (input.phone || "")).replace(/\D/g, "");
 
   if (!name) return { ok: false, error: "গ্রাহকের নাম দিন।" };
   if (!/^01\d{9}$/.test(phoneDigits.startsWith("880") ? "0" + phoneDigits.slice(3) : phoneDigits)) {
@@ -695,14 +701,16 @@ export async function createManualOrder(input: ManualOrderInput) {
 
   // Customer upsert (best-effort).
   try {
-    const { data: existing } = await supabase
+    const { data: found } = await supabase
       .from("customers")
       .select("id, total_orders, total_spent")
-      .eq("phone", phone)
-      .maybeSingle();
+      .in("phone", phoneVariantsOf(phone))
+      .limit(1);
+    const existing = found?.[0];
     if (existing) {
       await supabase.from("customers").update({
         name,
+        phone,
         total_orders: (existing.total_orders ?? 0) + 1,
         total_spent: Number(existing.total_spent ?? 0) + Number(order.total),
       }).eq("id", existing.id);
@@ -829,7 +837,7 @@ export async function resendToCarryBee(orderId: string) {
   const me = await requireStaff();
   const res = await resendOrderToCarryBee(orderId);
   await logOrderActivity(me, orderId, "carrybee", {
-    ok: res.ok, resend: true, previous: (res as any).previous ?? null,
+    ok: res.ok, resend: true, courier: (res as any).courier ?? null, previous: (res as any).previous ?? null,
     consignment: res.ok ? res.consignmentId : null, error: res.ok ? null : res.error,
   });
   revalidatePath(`/admin/orders/${orderId}`);

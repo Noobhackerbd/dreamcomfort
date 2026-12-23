@@ -30,6 +30,21 @@ export interface CarryBeeSettings {
   defaultWeight: number; // default parcel weight (kg) sent to CarryBee
 }
 
+export interface PathaoSettings {
+  env: string; // "production" | "sandbox"
+  clientId: string;
+  clientSecret: string;
+  username: string; // Pathao merchant login email
+  password: string;
+  storeId: string;
+  defaultWeight: number; // kg, 0.5–10
+}
+
+/** Which courier new parcels go to (orders keep the courier they were sent with). */
+export interface CourierChoice {
+  active: "CarryBee" | "Pathao";
+}
+
 export interface AiSettings {
   apiKey: string;
   model: string;
@@ -158,6 +173,25 @@ export function getCarryBeeSettings(): Promise<CarryBeeSettings> {
     autoOnConfirm: process.env.CARRYBEE_AUTO_CONFIRM === "1",
     defaultWeight: Number(process.env.CARRYBEE_DEFAULT_WEIGHT) || 1.5,
   });
+}
+
+/** Pathao courier merchant API (settings key "pathao", PATHAO_* env fallback). */
+export function getPathaoSettings(): Promise<PathaoSettings> {
+  return readSetting<PathaoSettings>("pathao", {
+    env: process.env.PATHAO_ENV || "production",
+    clientId: process.env.PATHAO_CLIENT_ID || "",
+    clientSecret: process.env.PATHAO_CLIENT_SECRET || "",
+    username: process.env.PATHAO_USERNAME || "",
+    password: process.env.PATHAO_PASSWORD || "",
+    storeId: process.env.PATHAO_STORE_ID || "",
+    defaultWeight: Number(process.env.PATHAO_DEFAULT_WEIGHT) || 1,
+  });
+}
+
+/** The courier switch in Settings. Default CarryBee. */
+export async function getCourierChoice(): Promise<CourierChoice> {
+  const c = await readSetting<CourierChoice>("courier", { active: "CarryBee" });
+  return { active: c.active === "Pathao" ? "Pathao" : "CarryBee" };
 }
 
 /** Meta Pixel + Conversions API settings (editable from admin, env fallback). */

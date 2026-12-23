@@ -8,7 +8,7 @@ import {
   CHATBOT_MODEL_DEFAULT, type ChatbotProduct, type ChatbotReplyExample, type ChatTurn, type ChatImage,
 } from "@/lib/chatbot";
 import { sendText, checkPageToken, fetchPhoto } from "@/lib/messenger";
-import { waSendText, waCheck, waConnect } from "@/lib/whatsapp";
+import { waSendText, waCheck, waConnect, waExchangeCode, waNumbers, waNumberState, waSyncCoexistence } from "@/lib/whatsapp";
 import { splitPhotos } from "@/lib/chat-media";
 import { parseConfirmDetails, priceChatOrder } from "@/lib/chat-orders";
 import { isAdOpener } from "@/lib/chat-engine";
@@ -30,6 +30,7 @@ export async function loadChatbotAdmin() {
       appId: fbApp(s).appId,
       fbAppFromEnv: fbApp(s).fromEnv,
       fbConfigId: s.fbConfigId,
+      waEsConfigId: fbApp(s).esConfigId,
       page: s.pageId ? { id: s.pageId, name: s.pageName, by: s.connectedBy, at: s.connectedAt } : null,
       model: s.model || CHATBOT_MODEL_DEFAULT,
       autoReply: s.autoReply,
@@ -46,6 +47,7 @@ export async function loadChatbotAdmin() {
         businessId: s.waBusinessId,
         token: mask(s.waToken),
         display: s.waDisplay,
+        sync: s.waSync ?? null,
       },
     },
     training: { botName: s.botName, storeInfo: s.storeInfo, products: s.products, examples: s.examples, priceReply: s.priceReply, orderReply: s.orderReply, noMatchReply: s.noMatchReply, greetReply: s.greetReply, matchReply: s.matchReply, confirmReply: s.confirmReply, itemsReply: s.itemsReply, materialReply: s.materialReply, fabricReply: s.fabricReply, bargainReply: s.bargainReply, negativeComments: s.negativeComments, commentReply: s.commentReply, followUp: s.followUp },
@@ -143,7 +145,7 @@ export async function saveTraining(input: {
  */
 export async function saveConnection(input: {
   pageAccessToken?: string; appSecret?: string; anthropicKey?: string; verifyToken: string;
-  appId?: string; fbConfigId?: string; model: string; autoReply: boolean; pauseAiOnManual: boolean; orderWhenPaused?: boolean; photoMatch?: boolean; productCards?: boolean; handoffUnknown?: boolean; maxReplyTokens: number; usdToBdt: number;
+  appId?: string; fbConfigId?: string; waEsConfigId?: string; model: string; autoReply: boolean; pauseAiOnManual: boolean; orderWhenPaused?: boolean; photoMatch?: boolean; productCards?: boolean; handoffUnknown?: boolean; maxReplyTokens: number; usdToBdt: number;
   clear?: ("pageAccessToken" | "appSecret" | "anthropicKey")[];
 }) {
   await requireAdmin();
@@ -157,6 +159,7 @@ export async function saveConnection(input: {
   next.verifyToken = (input.verifyToken || "").trim().slice(0, 120);
   if (input.appId !== undefined) next.appId = String(input.appId).replace(/\D/g, "").slice(0, 30);
   if (input.fbConfigId !== undefined) next.fbConfigId = String(input.fbConfigId).replace(/\D/g, "").slice(0, 30);
+  if (input.waEsConfigId !== undefined) next.waEsConfigId = String(input.waEsConfigId).replace(/\D/g, "").slice(0, 30);
   // A token pasted by hand replaces one connected with Facebook login.
   if ((input.pageAccessToken || "").trim()) { next.pageId = ""; next.pageName = ""; next.connectedBy = ""; next.connectedAt = ""; }
   if (input.clear?.includes("pageAccessToken")) { next.pageId = ""; next.pageName = ""; }
@@ -270,6 +273,68 @@ export async function connectWhatsApp(input: { enabled: boolean; phoneNumberId: 
   await saveChatbotSettings(next); // saved before the webhook check — Facebook verifies it right away
   const warnings = await waConnect(next, siteOrigin());
   return { ok: true, display: next.waDisplay, warnings, token: mask(next.waToken), verifyToken: next.verifyToken };
+}
+
+/** The "WhatsApp Embedded Signup" configuration ID (Facebook Login for Business). */
+export async function saveWaEsConfig(id: string) {
+  await requireAdmin();
+  const s = await getChatbotSettings();
+  await saveChatbotSettings({ ...s, waEsConfigId: String(id || "").replace(/\D/g, "").slice(0, 30) });
+  return { ok: true };
+}
+
+/**
+ * WhatsApp Embedded Signup ("Connect with Facebook" for WhatsApp). The popup returns a
+ * one-time code plus the WhatsApp account (and usually the number) the owner picked.
+ * With the WhatsApp Business app option the number keeps working in the phone app too
+ * (coexistence). We swap the code for the business's token, save it, subscribe the
+ * account to our app, register the webhook and ask Meta to copy contacts + history.
+ */
+export async function finishWhatsAppSignup(input: { code: string; wabaId?: string; phoneNumberId?: string }) {
+  await requireAdmin();
+  const s = await getChatbotSettings();
+  const app = fbApp(s);
+  if (!app.appSecret) return { ok: false as const, error: "The Facebook App secret is missing (Vercel FACEBOOK_APP_SECRET)." };
+  const code = String(input.code || "").trim();
+  if (!code) return { ok: false as const, error: "Facebook didn't return a code. Try again." };
+  const ex = await waExchangeCode(app.appId, app.appSecret, code);
+  if (!ex.ok) return { ok: false as const, error: `Facebook refused the signup code: ${ex.error}` };
+
+  const next = { ...s, waToken: ex.token };
+  let waba = String(input.wabaId || "").replace(/\D/g, "");
+  let phone = String(input.phoneNumberId || "").replace(/\D/g, "");
+  if (!waba) waba = s.waBusinessId;
+  if (!waba) return { ok: false as const, error: "Facebook didn't say which WhatsApp account was chosen. Try again and finish every step in the popup." };
+  if (!phone) {
+    const nums = await waNumbers(ex.token, waba);
+    phone = (nums.find((n) => n.id === s.waPhoneNumberId) || nums[0])?.id || "";
+  }
+  if (!phone) return { ok: false as const, error: "No phone number found in the chosen WhatsApp account." };
+  next.waBusinessId = waba;
+  next.waPhoneNumberId = phone;
+  next.waEnabled = true;
+  if (!next.verifyToken) {
+    const a = new Uint8Array(12); crypto.getRandomValues(a);
+    next.verifyToken = "dc-" + Array.from(a, (b) => b.toString(16).padStart(2, "0")).join("");
+  }
+  const check = await waCheck(next);
+  if (!check.ok) return { ok: false as const, error: `The new token can't read the number: ${check.error}` };
+  next.waDisplay = [check.display, check.name].filter(Boolean).join(" · ");
+  await saveChatbotSettings(next);
+  const warnings = await waConnect(next, siteOrigin());
+
+  const state = await waNumberState(next);
+  if (state.ok && state.onApp) {
+    // Copy the phone app's contacts and chats once. Meta allows this only once per signup.
+    const sync = await waSyncCoexistence(next);
+    next.waSync = { at: new Date().toISOString(), contacts: sync.contacts, history: sync.history, errors: sync.errors };
+    await saveChatbotSettings(next);
+    if (sync.errors.length) warnings.push(`Contact/history copy: ${sync.errors.join("; ")}`);
+  }
+  if (state.ok && state.platform && state.platform !== "CLOUD_API") {
+    warnings.push(`Meta still shows the number as ${state.platform} / ${state.status}. Give it a minute and press Test connection.`);
+  }
+  return { ok: true as const, display: next.waDisplay, warnings, token: mask(next.waToken), state, phoneNumberId: phone, businessId: waba };
 }
 
 export async function testConnection() {

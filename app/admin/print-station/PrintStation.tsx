@@ -230,7 +230,7 @@ export function PrintStation() {
           </div>
           <div className="ps-slot" />
           <div key={shown?.id ?? "idle"} className={`ps-label ${current ? "ps-feeding" : ""} ${shown ? "" : "ps-label-idle"}`}>
-            <div className="ps-label-top"><span>CarryBee</span><span>{shown?.tracking_id ?? ""}</span></div>
+            <div className="ps-label-top"><span>Courier</span><span>{shown?.tracking_id ?? ""}</span></div>
             <div className="ps-label-no">{shown?.order_number ?? "DC-·····"}</div>
             <div className="ps-label-name">{shown ? (shown.customer_name || "—") : "নতুন অর্ডারের অপেক্ষায়"}</div>
             <div className="ps-barcode" />
@@ -260,7 +260,7 @@ export function PrintStation() {
               <span className={`ps-pill ${pending ? "coral" : "ok"}`}>{pending ? `${pending} টি বাকি` : "সব প্রিন্ট হয়ে গেছে"}</span>
             </div>
             {pending === 0 ? (
-              <p className="ps-empty">লাইনে কোনো অর্ডার নেই। অর্ডার কনফার্ম হয়ে CarryBee-তে গেলেই এখানে আসবে।</p>
+              <p className="ps-empty">লাইনে কোনো অর্ডার নেই। অর্ডার কনফার্ম হয়ে কুরিয়ারে গেলেই এখানে আসবে।</p>
             ) : (
               <ul className="ps-queue">
                 {queue.map((o, i) => {

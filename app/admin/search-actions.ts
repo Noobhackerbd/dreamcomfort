@@ -1,5 +1,6 @@
 "use server";
 
+import { orderSearchFilter, enDigits } from "@/lib/phone";
 import { getServerSupabase } from "@/lib/supabase/server";
 import { requireAdmin } from "@/lib/admin-auth";
 
@@ -27,13 +28,16 @@ export async function globalSearch(query: string): Promise<SearchResults> {
   const s = raw.replace(/[,()%*]/g, " ").trim();
   if (!s) return empty;
   const like = `%${s}%`;
+  // A phone typed as +880…, 880…, 01… or in Bangla digits matches every stored form.
+  const digits = enDigits(s).replace(/\D/g, "");
+  const phoneLike = /^[\d\s+\-০-৯]+$/.test(s) && digits.length >= 3 ? `%${digits.replace(/^(00)?(880|88)?0?/, "")}%` : like;
 
   const supabase = getServerSupabase();
 
   async function findOrders(): Promise<SearchOrder[]> {
     const cols = "id, order_number, customer_name, customer_phone, total, status, order_items(product_name, products(images))";
     const build = (withDel: boolean) => {
-      let q = supabase.from("orders").select(cols).or(`order_number.ilike.${like},customer_phone.ilike.${like},customer_name.ilike.${like}`).order("created_at", { ascending: false }).limit(6);
+      let q = supabase.from("orders").select(cols).or(orderSearchFilter(raw) ?? `order_number.ilike.${like}`).order("created_at", { ascending: false }).limit(6);
       if (withDel) q = q.is("deleted_at", null);
       return q;
     };
@@ -68,7 +72,7 @@ export async function globalSearch(query: string): Promise<SearchResults> {
     const res = await supabase
       .from("customers")
       .select("id, name, phone, total_orders, total_spent")
-      .or(`name.ilike.${like},phone.ilike.${like}`)
+      .or(`name.ilike.${like},phone.ilike.${phoneLike}`)
       .order("total_spent", { ascending: false })
       .limit(6);
     if (res.error) return [];

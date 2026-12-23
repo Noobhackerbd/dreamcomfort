@@ -1,4 +1,5 @@
 // GET /api/mobile/orders?status=&q=&page= — paginated orders list for the app.
+import { orderSearchFilter } from "@/lib/phone";
 import { NextRequest } from "next/server";
 import { verifyMobileToken, unauthorized } from "@/lib/mobile-auth";
 import { getServerSupabase } from "@/lib/supabase/server";
@@ -37,7 +38,8 @@ export async function GET(req: NextRequest) {
     } else if (status) {
       query = query.eq("status", status);
     }
-    if (q) query = query.or(`order_number.ilike.%${q}%,customer_phone.ilike.%${q}%,customer_name.ilike.%${q}%`);
+    const f = q ? orderSearchFilter(q) : null;
+    if (f) query = query.or(f);
     return query;
   }
 

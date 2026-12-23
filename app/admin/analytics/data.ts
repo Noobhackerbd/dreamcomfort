@@ -39,7 +39,7 @@ export function resolveRange(sp?: { range?: string; from?: string; to?: string }
 
 export type O = {
   id: string; t: number; day: string; status: string; total: number; phone: string; district: string;
-  source: string; manual: boolean; statusAt: number | null; reason: string | null;
+  source: string; manual: boolean; statusAt: number | null; reason: string | null; courier: string | null;
 };
 
 /** Every live order since histStartMs, oldest first (from the shared cache). */
@@ -47,7 +47,7 @@ export const loadOrders = cache(async (histStartMs: number): Promise<{ orders: O
   const { rows, hasReason } = await ordersSince(histStartMs);
   const orders: O[] = rows.map((o) => ({
     id: o.id, t: o.t, day: dhakaDay(o.t), status: o.st, total: o.tot, phone: o.ph, district: o.dist,
-    source: SOURCE_LABEL[normalizeSource(o.src)], manual: o.man, statusAt: o.sa, reason: o.rs,
+    source: SOURCE_LABEL[normalizeSource(o.src)], manual: o.man, statusAt: o.sa, reason: o.rs, courier: o.cr ?? null,
   }));
   return { orders, hasReason };
 });

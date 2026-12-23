@@ -536,6 +536,12 @@ export async function BreakdownSection({ r }: { r: Range }) {
         <Section title="প্রোডাক্ট পারফরম্যান্স" hint="এই সময়ে কোন প্রোডাক্ট কতটা বিক্রি, কনফার্ম আর ফেরত।"><Table rows={Array.from(prod.values()).sort((a, b) => b.orders - a.orders).slice(0, 15)} nameLabel="Product" showUnits /></Section>
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
+        <Section title="কুরিয়ার তুলনা" hint="CarryBee আর Pathao-তে পাঠানো অর্ডার: কতটা ডেলিভারি হলো, কতটা ফেরত এলো। সুইচ: Settings → কুরিয়ার সুইচ।">
+          {(() => {
+            const rows = group(cur.filter((o) => o.courier === "CarryBee" || o.courier === "Pathao"), (o) => o.courier as string);
+            return rows.length ? <Table rows={rows} nameLabel="Courier" /> : <p className="text-sm dc-muted">এই সময়ে কোনো অর্ডার কুরিয়ারে যায়নি।</p>;
+          })()}
+        </Section>
         <Section title="এলাকা (জেলা)" hint="যেসব জেলায় রিটার্ন বেশি, সেখানে কনফার্মেশন কল আরও সাবধানে করুন।"><Table rows={group(cur, (o) => o.district).slice(0, 12)} nameLabel="District" /></Section>
         <Section title="ক্যানসেলের কারণ" hint={hasReason ? "অর্ডার ক্যানসেল করার সময় যে কারণ লেখা হয়েছে।" : "কারণ দেখতে supabase-migration-cancel-reason.sql একবার রান করুন।"}>
           {topReasons.length === 0 ? <p className="text-sm dc-muted">এই সময়ে কোনো ক্যানসেল নেই।</p> : (

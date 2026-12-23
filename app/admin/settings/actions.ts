@@ -1,7 +1,8 @@
 "use server";
 
 import { requireAdmin } from "@/lib/admin-auth";
-import { saveSetting } from "@/lib/settings";
+import { saveSetting, getPathaoSettings } from "@/lib/settings";
+import { clearPathaoToken, listPathaoStores } from "@/lib/pathao";
 import { revalidatePath } from "next/cache";
 
 export async function saveShippingSettings(insideDhaka: number, outsideDhaka: number) {
@@ -172,4 +173,55 @@ export async function saveCarryBeeSettings(cb: {
   revalidatePath("/admin/settings");
   revalidatePath("/admin/orders");
   return { ok: true };
+}
+
+/** The courier switch: which courier new parcels go to. */
+export async function saveCourierChoice(active: string) {
+  await requireAdmin();
+  try {
+    await saveSetting("courier", { active: active === "Pathao" ? "Pathao" : "CarryBee" });
+  } catch (e: any) {
+    return { ok: false, error: e?.message ?? "সেভ ব্যর্থ।" };
+  }
+  revalidatePath("/admin/settings");
+  revalidatePath("/admin/orders");
+  return { ok: true };
+}
+
+/**
+ * Pathao merchant API details. The secret and the password never go to the browser: an
+ * empty box keeps the saved value. Changing the login forgets the saved Pathao token.
+ */
+export async function savePathaoSettings(pt: {
+  env: string; clientId: string; clientSecret?: string; username: string; password?: string; storeId: string; defaultWeight?: number;
+}) {
+  await requireAdmin();
+  try {
+    const cur = await getPathaoSettings();
+    const w = Number(pt.defaultWeight);
+    const next = {
+      env: pt.env === "sandbox" ? "sandbox" : "production",
+      clientId: (pt.clientId || "").trim(),
+      clientSecret: (pt.clientSecret || "").trim() || cur.clientSecret,
+      username: (pt.username || "").trim(),
+      password: pt.password ? pt.password : cur.password,
+      storeId: String(pt.storeId || "").replace(/\D/g, ""),
+      defaultWeight: Number.isFinite(w) && w >= 0.5 && w <= 10 ? w : 1,
+    };
+    await saveSetting("pathao", next);
+    if (next.env !== cur.env || next.clientId !== cur.clientId || next.username !== cur.username || next.password !== cur.password || next.clientSecret !== cur.clientSecret) {
+      await clearPathaoToken();
+    }
+  } catch (e: any) {
+    return { ok: false, error: e?.message ?? "সেভ ব্যর্থ।" };
+  }
+  revalidatePath("/admin/settings");
+  revalidatePath("/admin/orders");
+  return { ok: true };
+}
+
+/** Log in to Pathao with the saved details and list the merchant's stores. */
+export async function findPathaoStores() {
+  await requireAdmin();
+  return listPathaoStores();
 }

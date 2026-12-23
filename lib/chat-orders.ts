@@ -74,11 +74,11 @@ export async function priceChatOrder(s: ChatbotSettings, d: ChatOrderDetails) {
  */
 export async function createChatOrder(s: ChatbotSettings, d: ChatOrderDetails, chatName: string | null) {
   const db = getServerSupabase();
-  const phone = "88" + d.phone;
+  const phone = d.phone; // stored as 01XXXXXXXXX
   const since = new Date(Date.now() - 6 * 3600 * 1000).toISOString();
   const { data: recent } = await db
     .from("orders").select("id, order_number, total")
-    .eq("customer_phone", phone).gte("created_at", since)
+    .in("customer_phone", [phone, "88" + phone, "+88" + phone]).gte("created_at", since)
     .order("created_at", { ascending: false }).limit(1);
   if (recent?.[0]) return { ok: true as const, duplicate: true, orderNumber: recent[0].order_number as string, total: Number(recent[0].total) };
 
@@ -214,7 +214,7 @@ export async function orderWhileAiPaused(s: ChatbotSettings, conv: { id: string;
 
   // This number already has an order in the last 3 days → just tell the team, once.
   const phone = phonesIn(msgs[lastPhoneIdx].text)[0];
-  const existing = await recentOrderFor("88" + phone);
+  const existing = await recentOrderFor(phone);
   if (existing) {
     await db.from("chat_messages").insert({
       conversation_id: conv.id, direction: "out", sender: "admin", mid: null,

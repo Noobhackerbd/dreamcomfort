@@ -155,6 +155,8 @@ export interface ChatbotSettings {
   appSecret: string;       // Facebook App secret (verify webhook signatures)
   appId: string;           // Facebook App ID (for "Continue with Facebook")
   fbConfigId: string;      // optional: "Facebook Login for Business" configuration ID
+  waEsConfigId: string;    // optional: Login for Business configuration of type "WhatsApp Embedded Signup"
+  waSync?: { at: string; contacts?: string; history?: string; errors?: string[] }; // coexistence sync requests
   pageId: string;          // filled in by "Continue with Facebook"
   pageName: string;
   connectedBy: string;     // the Facebook account that connected the Page
@@ -202,6 +204,7 @@ export const DEFAULT_CHATBOT: ChatbotSettings = {
   appSecret: "",
   appId: "",
   fbConfigId: "",
+  waEsConfigId: "",
   pageId: "",
   pageName: "",
   connectedBy: "",
@@ -345,14 +348,18 @@ export async function getChatbotSettings(): Promise<ChatbotSettings> {
 // Facebook Login for Business configuration. Both are public values, not secrets.
 const DEFAULT_FB_APP_ID = "1664840661809947";
 const DEFAULT_FB_CONFIG_ID = "1807175923662419";
+// "DreamComfort WhatsApp ES" — Login for Business configuration for WhatsApp Embedded Signup.
+const DEFAULT_WA_ES_CONFIG_ID = "1437506981531140";
 
-export function fbApp(s: ChatbotSettings): { appId: string; appSecret: string; configId: string; fromEnv: boolean } {
+export function fbApp(s: ChatbotSettings): { appId: string; appSecret: string; configId: string; esConfigId: string; fromEnv: boolean } {
   const env = (k: string) => (process.env[k] || "").trim();
   const appId = env("FACEBOOK_APP_ID") || s.appId || DEFAULT_FB_APP_ID;
   const appSecret = env("FACEBOOK_APP_SECRET") || s.appSecret;
   const configId =
     env("FACEBOOK_LOGIN_CONFIG_ID") || s.fbConfigId || (appId === DEFAULT_FB_APP_ID ? DEFAULT_FB_CONFIG_ID : "");
-  return { appId, appSecret, configId, fromEnv: !!env("FACEBOOK_APP_SECRET") };
+  const esConfigId =
+    env("WHATSAPP_ES_CONFIG_ID") || s.waEsConfigId || (appId === DEFAULT_FB_APP_ID ? DEFAULT_WA_ES_CONFIG_ID : "");
+  return { appId, appSecret, configId, esConfigId, fromEnv: !!env("FACEBOOK_APP_SECRET") };
 }
 
 export async function saveChatbotSettings(s: ChatbotSettings): Promise<void> {

@@ -409,7 +409,7 @@ export function OrderPanel({ order, cbConfigured, embedded, onClose }: { order: 
           <section className="rounded-xl border bg-white p-4">
             <div className="flex items-center gap-2 mb-2">
               <span className="inline-flex h-6 w-6 items-center justify-center rounded-md bg-amber-100 text-amber-700 text-xs">🐝</span>
-              <h2 className="font-semibold">CarryBee কুরিয়ার</h2>
+              <h2 className="font-semibold">কুরিয়ার</h2>
             </div>
             <CarryBeeActions configured={cbConfigured} order={cbOrder} />
           </section>

@@ -90,7 +90,7 @@ export default async function TodayPage() {
       <div className="grid gap-4">
         <Section title="কল করতে হবে" hint="Pending অর্ডার — পুরনোটা আগে" icon="phone" rows={pending} empty="সব কল শেষ 🎉" showCalls />
         <Section title="আজকের Booked" hint="যেগুলোর তারিখ আজ বা পেরিয়ে গেছে" icon="clock" rows={booked} empty="আজ কোনো Booked অর্ডার নেই" showBooked />
-        <Section title="কনফার্ম হয়েছে, কুরিয়ারে যায়নি" hint="CarryBee-তে পাঠাতে হবে" icon="truck" rows={toSend} empty="সব কনফার্ম অর্ডার পাঠানো হয়েছে" />
+        <Section title="কনফার্ম হয়েছে, কুরিয়ারে যায়নি" hint="কুরিয়ারে পাঠাতে হবে" icon="truck" rows={toSend} empty="সব কনফার্ম অর্ডার পাঠানো হয়েছে" />
       </div>
     </div>
   );

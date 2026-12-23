@@ -225,7 +225,7 @@ export function SettingsForm({
           </div>
           <label className="flex items-center gap-2.5 text-[13px] rounded-xl px-3 py-2.5" style={{ background: "#fdf6e3", border: "1px solid #f0e2bf", color: "var(--a-muted)" }}>
             <input type="checkbox" checked={!!cb.autoOnConfirm} onChange={(e) => setCb({ ...cb, autoOnConfirm: e.target.checked })} className="h-4 w-4 accent-amber-500" />
-            <span>Auto-send to CarryBee when an order is <b>confirmed</b> (any device). Labels print on the laptop that has the <a href="/admin/print-station" className="underline" style={{ color: "var(--a-brand)" }}>Print Station</a> open.</span>
+            <span>Auto-send to the <b>active courier</b> (CarryBee or Pathao, see the courier switch) when an order is <b>confirmed</b> (any device). Labels print on the laptop that has the <a href="/admin/print-station" className="underline" style={{ color: "var(--a-brand)" }}>Print Station</a> open.</span>
           </label>
         </div>
         <SaveRow busy={cbBusy} saved={cbSaved} err={cbErr}

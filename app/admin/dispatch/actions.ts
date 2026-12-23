@@ -11,6 +11,7 @@ import { revalidatePath } from "next/cache";
 import { requireAdmin } from "@/lib/admin-auth";
 import { getServerSupabase } from "@/lib/supabase/server";
 import { setOrderStatus } from "@/lib/order-courier";
+import { isOurCourier } from "@/lib/courier-names";
 import { refreshOneOrderStatus } from "@/lib/courier-status";
 
 /** Hours after handover that a parcel may still show "pickup requested" before we alert. */
@@ -118,8 +119,8 @@ export async function dispatchScan(code: string): Promise<DispatchResult> {
 
   const order = toRow(data);
   if (order.handed_at) return { result: "already", order };
-  if (!order.tracking_id || (data as any).courier !== "CarryBee") {
-    return { result: "blocked", order, reason: "এই অর্ডার এখনো CarryBee-তে পাঠানো হয়নি।" };
+  if (!order.tracking_id || !isOurCourier((data as any).courier)) {
+    return { result: "blocked", order, reason: "এই অর্ডার এখনো কুরিয়ারে পাঠানো হয়নি।" };
   }
   if (["pending", "cancelled", "returned", "delivered"].includes(order.status)) {
     const why: Record<string, string> = {

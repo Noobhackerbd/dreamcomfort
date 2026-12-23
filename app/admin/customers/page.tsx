@@ -1,4 +1,5 @@
 import { getServerSupabase } from "@/lib/supabase/server";
+import { phoneCore } from "@/lib/phone";
 import { taka } from "@/lib/format";
 import { bdcourierConfigured } from "@/lib/bdcourier";
 import { Icon } from "@/components/admin/icons";
@@ -33,7 +34,7 @@ export default async function AdminCustomers() {
     ordersRes = await supabase.from("orders").select("customer_phone, status, created_at").limit(20000);
   }
   for (const o of (ordersRes.data ?? []) as any[]) {
-    const ph = (o.customer_phone || "").trim();
+    const ph = phoneCore(o.customer_phone);
     if (!ph) continue;
     const cur = byPhone.get(ph) || { store: 0, delivered: 0, cancelled: 0, lastAt: null };
     cur.store += 1;
@@ -44,7 +45,7 @@ export default async function AdminCustomers() {
   }
 
   const rows: CustomerRow[] = (customers ?? []).map((c: any) => {
-    const st = byPhone.get((c.phone || "").trim());
+    const st = byPhone.get(phoneCore(c.phone));
     return {
       id: c.id,
       name: c.name || "",

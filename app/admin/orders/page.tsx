@@ -1,6 +1,8 @@
 import Link from "next/link";
+import { orderSearchFilter } from "@/lib/phone";
 import { getServerSupabase } from "@/lib/supabase/server";
-import { carrybeeConfigured, toLocalBdPhone } from "@/lib/carrybee";
+import { toLocalBdPhone } from "@/lib/carrybee";
+import { courierInfo } from "@/lib/couriers";
 import { bdcourierConfigured, getCachedRatios } from "@/lib/bdcourier";
 import { MISSED_PICKUP_HOURS } from "@/lib/courier-status";
 import { aiConfigured } from "@/lib/ai";
@@ -121,8 +123,9 @@ export default async function AdminOrders({
       } else if (statusFilter) q = q.eq("status", statusFilter);
     }
     if (searchParams.q) {
-      const s = searchParams.q.trim();
-      q = q.or(`order_number.ilike.%${s}%,customer_phone.ilike.%${s}%,customer_name.ilike.%${s}%`);
+      // Phone in any form (Bangla digits, +880, 01…), order number or name — lib/phone.ts.
+      const f = orderSearchFilter(searchParams.q);
+      if (f) q = q.or(f);
     }
     // Date range filter (Bangladesh day boundaries).
     const { fromUtc, toUtc } = dateRangeUtc(searchParams.from, searchParams.to);
@@ -161,7 +164,7 @@ export default async function AdminOrders({
     return `/admin/orders${qs ? `?${qs}` : ""}`;
   };
   const [cbReady, bdcReady, aiReady, productsRes] = await Promise.all([
-    carrybeeConfigured(),
+    courierInfo().then((i) => i.ready[i.active]),
     bdcourierConfigured(),
     aiConfigured(),
     supabase

@@ -1,4 +1,5 @@
 // app/track-order/page.tsx — premium public order tracking (order number + phone).
+import { phoneVariantsOf } from "@/lib/phone";
 import type { Metadata } from "next";
 import { getServerSupabase } from "@/lib/supabase/server";
 import { TrackedOrder } from "@/components/account/TrackedOrder";
@@ -25,7 +26,7 @@ async function lookup(orderNumber: string, phone: string) {
     .from("orders")
     .select("*, order_items(product_name, quantity, line_total)")
     .eq("order_number", orderNumber.trim().toUpperCase())
-    .eq("customer_phone", normalizePhone(phone))
+    .in("customer_phone", phoneVariantsOf(phone).length ? phoneVariantsOf(phone) : [normalizePhone(phone)])
     .maybeSingle();
   return order;
 }

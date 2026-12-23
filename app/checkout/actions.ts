@@ -1,5 +1,6 @@
 "use server";
 
+import { phoneVariantsOf } from "@/lib/phone";
 import { getServerSupabase } from "@/lib/supabase/server";
 import { getCustomerSession } from "@/lib/customer-auth";
 import { grantOrderView } from "@/lib/order-access";
@@ -118,7 +119,6 @@ function toLocalBdPhone(raw: string): string | null {
   return /^01\d{9}$/.test(d) ? d : null;
 }
 
-/** Normalize a BD phone to 8801XXXXXXXXX for storage/matching. */
 /** Prefill data for a logged-in customer: their profile + saved addresses. */
 export async function getCheckoutPrefill() {
   const session = await getCustomerSession();
@@ -141,7 +141,7 @@ export async function getCheckoutPrefill() {
 
 function normalizePhone(raw: string): string {
   const local = toLocalBdPhone(raw);
-  if (local) return "88" + local; // 8801XXXXXXXXX
+  if (local) return local; // stored as 01XXXXXXXXX (lib/phone.ts)
   let d = raw.replace(/\D/g, "");
   if (d.startsWith("00")) d = d.slice(2);
   if (d.startsWith("0")) d = "88" + d;
@@ -360,16 +360,18 @@ export async function placeOrder(input: PlaceOrderInput): Promise<PlaceOrderResu
     const orderTotal = Number(order.total);
     keepAlive((async () => {
       try {
-        const { data: existing } = await supabase
+        const { data: found } = await supabase
           .from("customers")
           .select("id, total_orders, total_spent")
-          .eq("phone", phone)
-          .maybeSingle();
+          .in("phone", phoneVariantsOf(phone))
+          .limit(1);
+        const existing = found?.[0];
         if (existing) {
           await supabase
             .from("customers")
             .update({
               name,
+              phone,
               total_orders: (existing.total_orders ?? 0) + 1,
               total_spent: Number(existing.total_spent ?? 0) + orderTotal,
             })

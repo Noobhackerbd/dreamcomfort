@@ -5,6 +5,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getServerSupabase } from "@/lib/supabase/server";
 import { fetchPrintPod } from "@/lib/carrybee";
+import { isOurCourier } from "@/lib/courier-names";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -131,8 +132,8 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
     .eq("id", params.id)
     .single();
 
-  if (!order?.tracking_id || order.courier !== "CarryBee") {
-    return NextResponse.json({ error: "এই অর্ডারের CarryBee কনসাইনমেন্ট নেই।" }, { status: 400 });
+  if (!order?.tracking_id || !isOurCourier(order.courier)) {
+    return NextResponse.json({ error: "এই অর্ডারের কুরিয়ার কনসাইনমেন্ট নেই।" }, { status: 400 });
   }
 
   // Labels print only for confirmed orders (Print Station, card buttons, links — all of them).
@@ -143,7 +144,10 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
     });
   }
 
-  const pod = await fetchPrintPod(order.tracking_id);
+  // Pathao has no label API: the label is built from our order and the consignment id.
+  const pod = order.courier === "Pathao"
+    ? { ok: true as const, business: { name: "Dream Comfort" }, orders: [{ consignment_id: order.tracking_id }], error: undefined as string | undefined }
+    : await fetchPrintPod(order.tracking_id);
   if (!pod.ok) {
     return new NextResponse(errorPage(pod.error ?? "লেবেল আনতে ব্যর্থ।"), {
       status: 502,
@@ -159,7 +163,7 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
 
   const labels = pod.orders.map((o) => buildLabel(pod.business, o, order as OurOrder)).join("");
   const html =
-    '<!DOCTYPE html><html><head><meta charset="utf-8"><title>CarryBee-' + esc(order.tracking_id) + "</title>" +
+    '<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + esc(order.courier) + "-" + esc(order.tracking_id) + "</title>" +
     '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>' +
     '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+Bengali:wght@400;700&display=swap">' +
     "<style>" + POD_STYLES + "</style></head><body>" + labels +
@@ -178,7 +182,7 @@ function errorPage(msg: string): string {
     '<!DOCTYPE html><html><head><meta charset="utf-8"><title>CarryBee</title></head>' +
     '<body style="font-family:sans-serif;padding:24px;color:#b00;">' +
     "<h3>লেবেল প্রিন্ট করা যায়নি</h3><p>" + esc(msg) + "</p>" +
-    '<p style="color:#666;font-size:14px;">CarryBee-তে অর্ডার পাঠানোর পর আবার চেষ্টা করুন।</p>' +
+    '<p style="color:#666;font-size:14px;">কুরিয়ারে অর্ডার পাঠানোর পর আবার চেষ্টা করুন।</p>' +
     "</body></html>"
   );
 }

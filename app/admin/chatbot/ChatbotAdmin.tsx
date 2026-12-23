@@ -8,6 +8,7 @@ import {
   listPendingPages, choosePage, disconnectFacebook, setBotEnabled, connectWhatsApp, getCommentStatus,
 } from "./actions";
 import { splitPhotos } from "@/lib/chat-media";
+import WhatsAppSignup from "./WhatsAppSignup";
 import { getSupabaseBrowserClient } from "@/lib/supabase/ssr-browser";
 
 type Product = { name: string; price: string; details: string; image?: string; url?: string };
@@ -31,9 +32,9 @@ type Training = {
 };
 type Connection = {
   pageAccessToken: string; appSecret: string; anthropicKey: string; verifyToken: string;
-  appId: string; fbConfigId: string; fbAppFromEnv: boolean; page: FbPageInfo | null;
+  appId: string; fbConfigId: string; waEsConfigId: string; fbAppFromEnv: boolean; page: FbPageInfo | null;
   model: string; autoReply: boolean; pauseAiOnManual: boolean; orderWhenPaused: boolean; photoMatch: boolean; productCards: boolean; handoffUnknown: boolean; maxReplyTokens: number; usdToBdt: number;
-  wa: { enabled: boolean; phoneNumberId: string; businessId: string; token: string; display: string };
+  wa: { enabled: boolean; phoneNumberId: string; businessId: string; token: string; display: string; sync: { at: string; contacts?: string; history?: string; errors?: string[] } | null };
 };
 type FbPageInfo = { id: string; name: string; by: string; at: string };
 type Initial = { connection: Connection; training: Training };
@@ -1133,6 +1134,9 @@ function WhatsAppCard({ conn, set }: { conn: Connection; set: (p: Partial<Connec
       <p className="text-xs dc-muted mb-3">
         Same bot, same training and saved replies, same inbox — on your WhatsApp number. Details are on developers.facebook.com → your app → <b>WhatsApp → API Setup</b>.
       </p>
+      <WhatsAppSignup appId={conn.appId} configId={conn.waEsConfigId}
+        onDone={(r) => setWa({ enabled: true, display: r.display || "", token: r.token || wa.token, phoneNumberId: r.phoneNumberId, businessId: r.businessId })} />
+      <p className="mb-2 text-xs font-semibold dc-muted">Or enter the details by hand</p>
       {note && (
         <p className="mb-3 rounded-lg px-3 py-2 text-sm whitespace-pre-wrap"
           style={{ background: note.ok ? "rgba(22,163,74,.1)" : "rgba(220,38,38,.08)", color: note.ok ? "var(--a-ok)" : "rgb(185,28,28)" }}>

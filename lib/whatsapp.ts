@@ -10,6 +10,9 @@ import { fbApp, type ChatbotSettings, type ProductCard } from "@/lib/chatbot";
 import type { SendResult } from "@/lib/chat-engine";
 
 const GRAPH = "https://graph.facebook.com/v23.0";
+// messages + the extra fields Meta asks for when the number also runs in the WhatsApp
+// Business app on the phone ("coexistence"): phone replies, contact/history sync, offboarding.
+export const WA_WEBHOOK_FIELDS = "messages,smb_message_echoes,history,smb_app_state_sync,account_update";
 const auth = (s: ChatbotSettings) => ({ authorization: `Bearer ${s.waToken}` });
 
 async function call(s: ChatbotSettings, path: string, init?: { method?: string; body?: unknown; query?: Record<string, string>; timeout?: number }) {
@@ -147,7 +150,7 @@ export async function waConnect(s: ChatbotSettings, origin: string): Promise<str
     try {
       const u = new URL(`${GRAPH}/${encodeURIComponent(app.appId)}/subscriptions`);
       for (const [k, v] of Object.entries({
-        object: "whatsapp_business_account", callback_url: callback, fields: "messages,smb_message_echoes",
+        object: "whatsapp_business_account", callback_url: callback, fields: WA_WEBHOOK_FIELDS,
         verify_token: s.verifyToken, access_token: `${app.appId}|${app.appSecret}`,
       })) u.searchParams.set(k, v);
       const r = await fetch(u, { method: "POST", cache: "no-store", signal: AbortSignal.timeout(15_000) });
@@ -158,4 +161,54 @@ export async function waConnect(s: ChatbotSettings, origin: string): Promise<str
     }
   }
   return warnings;
+}
+
+/**
+ * Embedded Signup: swap the one-time code from the Facebook popup for the business's
+ * token (server side, needs the App secret). This token belongs to the business that
+ * signed up and can manage its WhatsApp account and send messages.
+ */
+export async function waExchangeCode(appId: string, appSecret: string, code: string): Promise<{ ok: true; token: string } | { ok: false; error: string }> {
+  try {
+    const u = new URL(`${GRAPH}/oauth/access_token`);
+    u.searchParams.set("client_id", appId);
+    u.searchParams.set("client_secret", appSecret);
+    u.searchParams.set("code", code);
+    const r = await fetch(u, { cache: "no-store", signal: AbortSignal.timeout(15_000) });
+    const j: any = await r.json().catch(() => ({}));
+    if (!r.ok || !j?.access_token) return { ok: false, error: j?.error?.message || `Facebook error ${r.status}` };
+    return { ok: true, token: String(j.access_token) };
+  } catch (e: any) {
+    return { ok: false, error: e?.message || "Could not reach Facebook." };
+  }
+}
+
+/** The numbers in a WhatsApp Business Account (when the popup didn't tell us which one). */
+export async function waNumbers(token: string, wabaId: string): Promise<{ id: string; display: string; name: string }[]> {
+  const s = { waToken: token } as ChatbotSettings;
+  const r = await call(s, `/${encodeURIComponent(wabaId)}/phone_numbers`, { query: { fields: "id,display_phone_number,verified_name" } }).catch(() => null);
+  return (r?.j?.data ?? []).map((n: any) => ({ id: String(n.id), display: String(n.display_phone_number || ""), name: String(n.verified_name || "") }));
+}
+
+/** Is the number live on the Cloud API (and still on the phone app)? */
+export async function waNumberState(s: ChatbotSettings): Promise<{ ok: boolean; status?: string; platform?: string; onApp?: boolean; error?: string }> {
+  const r = await call(s, `/${encodeURIComponent(s.waPhoneNumberId)}`, { query: { fields: "status,platform_type,is_on_biz_app" } }).catch(() => null);
+  if (!r?.ok) return { ok: false, error: r?.j?.error?.message || "unknown error" };
+  return { ok: true, status: r.j?.status, platform: r.j?.platform_type, onApp: !!r.j?.is_on_biz_app };
+}
+
+/**
+ * Coexistence: right after signup Meta lets us copy the phone app's contacts and chat
+ * history once (within 24 hours). Returns the request ids, or the errors.
+ */
+export async function waSyncCoexistence(s: ChatbotSettings): Promise<{ contacts?: string; history?: string; errors: string[] }> {
+  const out: { contacts?: string; history?: string; errors: string[] } = { errors: [] };
+  for (const [key, type] of [["contacts", "smb_app_state_sync"], ["history", "history"]] as const) {
+    const r = await call(s, `/${encodeURIComponent(s.waPhoneNumberId)}/smb_app_data`, {
+      method: "POST", body: { messaging_product: "whatsapp", sync_type: type },
+    }).catch((e: any) => ({ ok: false, j: { error: { message: e?.message } } }) as any);
+    if (r.ok) out[key] = String(r.j?.request_id || "ok");
+    else out.errors.push(`${type}: ${r.j?.error?.message || "refused"}`);
+  }
+  return out;
 }

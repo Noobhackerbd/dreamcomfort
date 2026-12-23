@@ -40,7 +40,7 @@ export function historyStartMs(): number {
 /** A compact order row (short keys keep the cached blob small). */
 export type CO = {
   id: string; t: number; st: string; tot: number; ph: string; loc: string; dist: string;
-  src: string | null; man: boolean; sa: number | null; rs: string | null;
+  src: string | null; man: boolean; sa: number | null; rs: string | null; cr: string | null;
 };
 
 async function readOrders(fromMs: number, toMs?: number): Promise<{ rows: CO[]; hasReason: boolean }> {
@@ -48,7 +48,7 @@ async function readOrders(fromMs: number, toMs?: number): Promise<{ rows: CO[]; 
   const crProbe = await supabase.from("orders").select("cancel_reason").limit(1);
   const hasReason = !crProbe.error;
   const raw = await fetchOrders(
-    "id, created_at, status, total, customer_phone, area, city, district, source, is_manual, courier_status_at" + (hasReason ? ", cancel_reason" : ""),
+    "id, created_at, status, total, customer_phone, area, city, district, source, is_manual, courier, courier_status_at" + (hasReason ? ", cancel_reason" : ""),
     iso(fromMs), iso(toMs ?? Date.now() + 60000), supabase,
   );
   const rows: CO[] = (raw as any[]).map((o) => ({
@@ -59,12 +59,13 @@ async function readOrders(fromMs: number, toMs?: number): Promise<{ rows: CO[]; 
     src: o.source ?? null, man: !!o.is_manual,
     sa: o.courier_status_at ? Date.parse(o.courier_status_at) : null,
     rs: o.status === "cancelled" ? (o.cancel_reason ?? null) : null,
+    cr: o.courier ?? null,
   }));
   return { rows, hasReason };
 }
 
 /** Orders since `fromMs` (use historyStartMs()), cached for a minute. */
-export const cachedOrders = unstable_cache((fromMs: number) => readOrders(fromMs), ["an-orders-v2"], { revalidate: 60, tags: ["an-orders"] });
+export const cachedOrders = unstable_cache((fromMs: number) => readOrders(fromMs), ["an-orders-v3"], { revalidate: 60, tags: ["an-orders"] });
 
 /** Orders since `fromMs`: older days from the cache, TODAY read live (a few dozen rows), so
  *  new orders and status changes made today always show at once. */

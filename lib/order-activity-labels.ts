@@ -24,8 +24,8 @@ export function describeActivity(action: string, d: any = {}): string {
     case "booked": return d.booked ? `Booked করেছে · ${d.date ?? ""}` : "Booked তুলে দিয়েছে";
     case "courier": return `কুরিয়ার: ${d.courier ?? "—"} ${d.tracking ?? ""}`.trim();
     case "carrybee":
-      if (d.resend) return d.ok === false ? `আবার পাঠানো যায়নি${d.error ? " — " + d.error : ""}` : `CarryBee-তে আবার পাঠিয়েছে ${d.consignment ?? ""} (আগের ${d.previous ?? "—"})`;
-      return d.ok === false ? `CarryBee-তে পাঠানো যায়নি${d.error ? " — " + d.error : ""}` : `CarryBee-তে পাঠিয়েছে ${d.consignment ?? ""}`.trim();
+      if (d.resend) return d.ok === false ? `আবার পাঠানো যায়নি${d.error ? " — " + d.error : ""}` : `${d.courier ?? "CarryBee"}-এ আবার পাঠিয়েছে ${d.consignment ?? ""} (আগের ${d.previous ?? "—"})`;
+      return d.ok === false ? `${d.courier ?? "CarryBee"}-এ পাঠানো যায়নি${d.error ? " — " + d.error : ""}` : `${d.courier ?? "CarryBee"}-এ পাঠিয়েছে ${d.consignment ?? ""}`.trim();
     case "sms": return "SMS পাঠিয়েছে";
     case "trash": return "ট্র্যাশে ফেলেছে";
     case "restore": return "ট্র্যাশ থেকে ফিরিয়েছে";
