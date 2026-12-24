@@ -1,3 +1,4 @@
+import { ipRiskFor } from "@/lib/ip-risk";
 import Link from "next/link";
 import { orderSearchFilter } from "@/lib/phone";
 import { getServerSupabase } from "@/lib/supabase/server";
@@ -63,24 +64,19 @@ export default async function AdminOrders({
 
   // Does the orders table have the call-attempts column yet? (Resilient — the pending
   // split + "call attempt" filter only apply when the migration has been run.)
-  const caProbe = await supabase.from("orders").select("call_attempts").limit(1);
+  // Optional columns (one quick probe each, all at once).
+  const [caProbe, srcProbe, csProbe, acProbe, crProbe, cnProbe] = await Promise.all(
+    ["call_attempts", "source", "courier_status", "address_check", "cancel_reason", "courier_note"].map((c) => supabase.from("orders").select(c).limit(1))
+  );
   const hasCallAttempts = !(caProbe.error && ((caProbe.error as any).code === "42703" || /call_attempts/i.test(caProbe.error.message || "")));
-
-  const srcProbe = await supabase.from("orders").select("source").limit(1);
   const hasSource = !(srcProbe.error && ((srcProbe.error as any).code === "42703" || /source/i.test(srcProbe.error.message || "")));
-
-  const csProbe = await supabase.from("orders").select("courier_status").limit(1);
   const hasCourierStatus = !(csProbe.error && ((csProbe.error as any).code === "42703" || /courier_status/i.test(csProbe.error.message || "")));
-
-  const acProbe = await supabase.from("orders").select("address_check").limit(1);
   const hasAddressCheck = !acProbe.error;
-  const crProbe = await supabase.from("orders").select("cancel_reason").limit(1);
   const hasCancelReason = !crProbe.error;
-  const cnProbe = await supabase.from("orders").select("courier_note").limit(1);
   const hasCourierNote = !cnProbe.error;
 
   const SELECT_COLS =
-    "id, order_number, customer_name, customer_phone, address_line, area, city, district, courier, tracking_id, total, status, notes, created_at, is_booked, booked_date" +
+    "id, order_number, customer_name, customer_phone, address_line, area, city, district, courier, tracking_id, total, status, notes, created_at, is_booked, booked_date, client_ip, fbp" +
     (hasCallAttempts ? ", call_attempts" : "") +
     (hasSource ? ", source" : "") +
     (hasCourierStatus ? ", courier_status, courier_pickup_at, courier_last_raw" : "") +
@@ -278,6 +274,22 @@ export default async function AdminOrders({
           }
         }
       }
+    }
+  }
+
+  // Same device / same IP as other orders (lib/ip-risk.ts) and where each website order was
+  // placed from (Admin → Visitor map) — both at once, so the page waits for one round trip.
+  if (rows.length) {
+    const [risk, geoRes] = await Promise.all([
+      isTrash ? Promise.resolve(new Map()) : ipRiskFor((orders ?? []) as any[]),
+      supabase.from("order_geo").select("order_id, ip, city, region, country").in("order_id", rows.map((r) => r.id)),
+    ]);
+    const geoById = new Map(((geoRes.data ?? []) as any[]).map((g) => [g.order_id, g]));
+    for (const r of rows) {
+      const k = risk.get(r.id);
+      if (k) r.ipRisk = k;
+      const g = geoById.get(r.id);
+      if (g) r.ipGeo = { ip: g.ip ?? null, city: g.city ?? null, region: g.region ?? null, country: g.country ?? null };
     }
   }
 

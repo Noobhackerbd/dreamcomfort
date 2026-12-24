@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import Link from "next/link";
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { taka, bdDateTime } from "@/lib/format";
@@ -125,6 +126,8 @@ export interface OrderRow {
   courier_last_raw?: string | null;
   address_check?: AddressCheck | null; // undefined = column not there yet
   cancel_reason?: string | null;
+  ipRisk?: import("@/lib/ip-risk").IpRisk | null;
+  ipGeo?: { ip: string | null; city: string | null; region: string | null; country: string | null } | null;
   items: { product_name: string; quantity: number; image?: string | null }[];
   courierRatio?: import("@/lib/bdcourier").CourierRatio | null;
   courierCheckedAt?: number | null;
@@ -329,6 +332,26 @@ function CarryBeeCell({ cbReady, order }: { cbReady: boolean; order: OrderRow })
 }
 
 /** The courier rejected / cancelled the parcel → book it again with the same details. */
+/** Same device / same IP as other orders (lib/ip-risk.ts): red when one of them was returned. */
+function IpRiskChip({ r }: { r: import("@/lib/ip-risk").IpRisk }) {
+  const red = r.level === "risk";
+  const n = r.device + r.ip;
+  const who = r.device ? "একই ডিভাইস" : "একই IP";
+  const parts = [`${n}টা অর্ডার`];
+  if (r.returned) parts.push(`${r.returned} রিটার্ন`);
+  if (r.cancelled) parts.push(`${r.cancelled} ক্যান্সেল`);
+  if (r.phones) parts.push(`${r.phones}টা অন্য নম্বর`);
+  const title = `${who} থেকে আরও অর্ডার${r.device && r.ip ? ` (ডিভাইস ${r.device}, IP ${r.ip})` : ""}:\n${r.list.join("\n")}` +
+    (r.device ? "" : "\n\nশুধু IP মিলেছে — মোবাইল ডাটায় অনেকে একই IP পায়, তাই নিশ্চিত না।");
+  return (
+    <Link href={`/admin/orders?q=${encodeURIComponent(r.q)}`} title={title}
+      className="mt-0.5 mr-1 inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10.5px] font-bold"
+      style={red ? { background: "#fef3f2", color: "#b42318" } : { background: "#fffaeb", color: "#b54708" }}>
+      {red ? "⚠" : "↻"} {who} · {parts.join(" · ")}
+    </Link>
+  );
+}
+
 function ResendButton({ orderId, orderNumber, tracking, urgent }: { orderId: string; orderNumber: string; tracking: string; urgent: boolean }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -644,6 +667,14 @@ export function OrdersList({ orders, cbReady, bdcReady, isTrash, canPurge = true
                     <div className="mt-0.5">
                       <AddressChip order={o} check={checkOf(o)} onEdit={() => setEditId(o.id)} onChecked={(c) => setChecks((prev) => ({ ...prev, [o.id]: c }))} />
                     </div>
+                  )}
+                  {o.ipRisk && <IpRiskChip r={o.ipRisk} />}
+                  {o.ipGeo && (o.ipGeo.city || o.ipGeo.ip) && (
+                    <Link href={canPurge ? "/admin/visitors?r=orders" : "#"} onClick={(e) => { if (!canPurge) e.preventDefault(); }} className="mt-0.5 mr-1 inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10.5px] font-semibold"
+                      style={{ background: "var(--a-border-soft, #f2f4f7)", color: "var(--a-muted, #475467)" }}
+                      title={`অর্ডারটা এই IP থেকে এসেছে (আনুমানিক এলাকা): ${o.ipGeo.ip ?? "?"} · ${[o.ipGeo.city, o.ipGeo.region, o.ipGeo.country].filter(Boolean).join(", ")}`}>
+                      <Icon name="map" className="h-3 w-3" />IP · {o.ipGeo.city || o.ipGeo.region || o.ipGeo.country || o.ipGeo.ip}
+                    </Link>
                   )}
                   {o.status === "cancelled" && o.cancel_reason && (
                     <p className="mt-1 text-[11px] rounded px-1.5 py-0.5 inline-block truncate max-w-full" style={{ color: "#b91c1c", background: "#fdeaea" }}>ক্যান্সেলের কারণ: {o.cancel_reason}</p>

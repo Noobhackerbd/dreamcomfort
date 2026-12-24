@@ -33,6 +33,13 @@ export async function GET(req: NextRequest) {
   if (!authorized(req)) {
     return NextResponse.json({ ok: false, error: "unauthorized (set CRON_SECRET and pass it)" }, { status: 401 });
   }
+  // Visitor map privacy: forget visitors' IPs and locations after 90 days (counts stay for analytics).
+  try {
+    const cut = new Date(Date.now() - 90 * 86_400_000).toISOString();
+    await getServerSupabase().from("page_visits").update({ ip: null, city: null, region: null, lat: null, lng: null })
+      .lt("created_at", cut).not("ip", "is", null);
+  } catch { /* columns not added yet */ }
+
   if (!(await bdcourierConfigured())) {
     return NextResponse.json({ ok: true, skipped: "BD Courier API token not set" });
   }

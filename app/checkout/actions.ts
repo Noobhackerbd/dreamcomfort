@@ -6,6 +6,7 @@ import { getCustomerSession } from "@/lib/customer-auth";
 import { grantOrderView } from "@/lib/order-access";
 import { getServerMatchSignals, getExternalId } from "@/lib/meta/fb-cookies";
 import { headers, cookies } from "next/headers";
+import { geoFromHeaders } from "@/lib/geo";
 import { newEventId } from "@/lib/meta/event-id";
 import { sendServerEvent } from "@/lib/meta/capi";
 import { recentOrderFor } from "@/lib/order-duplicates";
@@ -339,6 +340,14 @@ export async function placeOrder(input: PlaceOrderInput): Promise<PlaceOrderResu
     if (oErr || !order) return { ok: false, error: oErr?.message ?? "অর্ডার তৈরি ব্যর্থ।" };
     // Signed cookie: only THIS browser may see the full thank-you page for this order.
     grantOrderView(order.order_number);
+
+    // Where the order was placed from (IP + approximate city) → Admin → Visitor map / order card.
+    // Own table, after the order exists: it can never block or fail the order.
+    try {
+      const g = geoFromHeaders(headers());
+      const oid = order.id, onum = order.order_number, vid = getExternalId() ?? null;
+      if (g.ip || g.city) keepAlive(Promise.resolve(supabase.from("order_geo").insert({ order_id: oid, order_number: onum, ...g, visitor_id: vid })));
+    } catch { /* table not created yet */ }
 
     // Count the coupon use (best-effort, after the order exists).
     if (couponCode) void redeemCoupon(couponCode);

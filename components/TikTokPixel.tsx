@@ -30,8 +30,9 @@ function normPhone(raw: string): string {
 /** Fire a TikTok Pixel event with an explicit event_id (must equal the server copy's). */
 export function trackTikTok(eventName: string, params?: Record<string, unknown>, eventId?: string) {
   if (typeof window === "undefined") return;
-  if (!window.ttq) loadTikTok();
+  if (!window.ttq) installTikTokStub();
   if (!window.ttq) return;
+  loadTikTokSoon();
   try {
     window.ttq.track(eventName, params ?? {}, eventId ? { event_id: eventId } : undefined);
   } catch {
@@ -42,8 +43,9 @@ export function trackTikTok(eventName: string, params?: Record<string, unknown>,
 /** Advanced matching — attach customer info so TikTok can match events to users. */
 export function identifyTikTok(u: { email?: string; phone?: string; externalId?: string }) {
   if (typeof window === "undefined") return;
-  if (!window.ttq) loadTikTok();
+  if (!window.ttq) installTikTokStub();
   if (!window.ttq) return;
+  loadTikTokSoon();
   const id: Record<string, string> = {};
   if (u.email) id.email = u.email.trim().toLowerCase();
   if (u.phone) id.phone_number = normPhone(u.phone);
@@ -55,9 +57,12 @@ export function identifyTikTok(u: { email?: string; phone?: string; externalId?:
   }
 }
 
-function loadTikTok() {
-  if (typeof window === "undefined" || window.__dcTTLoaded || !TT_PIXEL_ID) return;
-  window.__dcTTLoaded = true;
+/**
+ * TikTok's standard queueing stub, without the network request: every ttq call is queued
+ * and replayed when the SDK arrives. The script itself is injected later (loadTikTok).
+ */
+function installTikTokStub() {
+  if (typeof window === "undefined" || window.ttq || !TT_PIXEL_ID) return;
   /* eslint-disable */
   (function (w: any, d: any, t: any) {
     w.TiktokAnalyticsObject = t;
@@ -67,15 +72,42 @@ function loadTikTok() {
     for (var i = 0; i < ttq.methods.length; i++) ttq.setAndDefer(ttq, ttq.methods[i]);
     ttq.instance = function (t: any) { for (var e = ttq._i[t] || [], n = 0; n < ttq.methods.length; n++) ttq.setAndDefer(e, ttq.methods[n]); return e; };
     ttq.load = function (e: any, n: any) {
-      var r = "https://analytics.tiktok.com/i18n/pixel/events.js", o = n && n.partner;
+      var r = "https://analytics.tiktok.com/i18n/pixel/events.js";
       ttq._i = ttq._i || {}; ttq._i[e] = []; ttq._i[e]._u = r; ttq._t = ttq._t || {}; ttq._t[e] = +new Date(); ttq._o = ttq._o || {}; ttq._o[e] = n || {};
-      n = d.createElement("script"); n.type = "text/javascript"; n.async = !0; n.src = r + "?sdkid=" + e + "&lib=" + t;
-      e = d.getElementsByTagName("script")[0]; e.parentNode.insertBefore(n, e);
+      w.__dcTTSrc = r + "?sdkid=" + e + "&lib=" + t; // injected by loadTikTok()
     };
     ttq.load(TT_PIXEL_ID);
     ttq.page();
   })(window, document, "ttq");
   /* eslint-enable */
+}
+
+function loadTikTok() {
+  if (typeof window === "undefined" || window.__dcTTLoaded || !TT_PIXEL_ID) return;
+  installTikTokStub();
+  window.__dcTTLoaded = true;
+  const src = (window as any).__dcTTSrc as string | undefined;
+  if (!src) return;
+  const n = document.createElement("script");
+  n.type = "text/javascript";
+  n.async = true;
+  n.src = src;
+  const s0 = document.getElementsByTagName("script")[0];
+  (s0?.parentNode ?? document.head).insertBefore(n, s0 ?? null);
+}
+
+/** Queued event waiting: load ~3.5 s after page load (then when idle); interaction loads it sooner. */
+let ttSoonScheduled = false;
+function loadTikTokSoon() {
+  if (typeof window === "undefined" || window.__dcTTLoaded || ttSoonScheduled) return;
+  ttSoonScheduled = true;
+  const go = () => loadTikTok();
+  const whenIdle = () => {
+    const ric = (window as any).requestIdleCallback as undefined | ((cb: () => void, o?: { timeout: number }) => number);
+    setTimeout(() => (ric ? ric(go, { timeout: 2000 }) : go()), 3500);
+  };
+  if (document.readyState === "complete") whenIdle();
+  else window.addEventListener("load", whenIdle, { once: true });
 }
 
 export function TikTokPixel({ pixelId }: { pixelId?: string }) {

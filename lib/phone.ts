@@ -41,6 +41,13 @@ export const phoneCore = (raw: string | null | undefined) => enDigits(String(raw
 export function orderSearchFilter(raw: string): string | null {
   const t = enDigits(String(raw || "")).replace(/[,()%*\\]/g, " ").trim();
   if (!t) return null;
+  // "ip:1.2.3.4", a bare IP, or "device:fb.1…" (the browser id) → orders from it (lib/ip-risk.ts).
+  const tag = t.match(/^(ip|device):\s*(\S+)$/i);
+  const bareIp = /^\d{1,3}(\.\d{1,3}){3}$/.test(t) || /^[0-9a-f]{0,4}(:[0-9a-f]{0,4}){2,7}$/i.test(t);
+  if (tag || bareIp) {
+    const v = (tag ? tag[2] : t).replace(/["\\]/g, "");
+    return tag && tag[1].toLowerCase() === "device" ? `fbp.eq."${v}"` : `client_ip.eq."${v}"`;
+  }
   const parts: string[] = [];
   const digits = t.replace(/\D/g, "");
   const numberish = /^[\d\s+\-.]+$/.test(t);

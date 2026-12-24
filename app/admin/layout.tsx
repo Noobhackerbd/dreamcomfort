@@ -137,6 +137,7 @@ const ADMIN_CSS = `
 const NAV = [
   { href: "/admin", label: "Dashboard", icon: "dashboard", group: "Overview" },
   { href: "/admin/analytics", label: "Analytics", icon: "trend", group: "Overview" },
+  { href: "/admin/visitors", label: "Visitor Map", icon: "map", group: "Overview" },
   { href: "/admin/orders", label: "Orders", icon: "orders", badgeKey: "bookedDue", group: "Sales" },
   { href: "/admin/shipping", label: "Shipping", icon: "box", badgeKey: "unshippedLate", group: "Sales" },
   { href: "/admin/dispatch", label: "Dispatch", icon: "truck", badgeKey: "noEntry", group: "Sales" },
