@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { taka } from "@/lib/format";
 import { createManualOrder, parseOrderScreenshot } from "./actions";
@@ -47,6 +47,10 @@ export function ManualOrderModal({
   triggerClassName?: string;
 }) {
   const [open, setOpen] = useState(false);
+  // The Android app's "New order" button opens /admin/orders?new=1 → open the form at once.
+  useEffect(() => {
+    try { if (new URLSearchParams(window.location.search).get("new") === "1") setOpen(true); } catch { /* ignore */ }
+  }, []);
   return (
     <>
       <button

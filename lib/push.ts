@@ -2,6 +2,7 @@
 // every saved admin subscription. Safe no-op if VAPID keys are not configured.
 import webpush from "web-push";
 import { getServerSupabase } from "@/lib/supabase/server";
+import { sendAppPush } from "@/lib/fcm";
 
 const PUB = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
 const PRIV = process.env.VAPID_PRIVATE_KEY;
@@ -26,22 +27,33 @@ export interface OrderPushInput {
   total: number;
   customerName?: string | null;
   area?: string | null;
+  phone?: string | null;
 }
 
 /** Send a "new order" push to all subscribed admins. Never throws. */
 export async function sendOrderPush(o: OrderPushInput): Promise<void> {
-  await sendAdminPush({
+  const msg = {
     title: `🛒 নতুন অর্ডার · ${o.orderNumber}`,
     body: `${o.customerName || "গ্রাহক"} · ৳${Math.round(Number(o.total) || 0)}${o.area ? " · " + o.area : ""}`,
     url: `/admin/orders/${o.id}`,
     tag: `order-${o.id}`,
-    audience: "all", // managers handle orders too
-  });
+    audience: "all" as const, // managers handle orders too
+  };
+  await Promise.all([
+    sendWebPush(msg),
+    sendAppPush({ ...msg, kind: "order", orderId: o.id, phone: o.phone || undefined }),
+  ]);
 }
 
 /** Send a push to the admins' devices. Returns how many devices got it. Never throws.
  *  `audience` "owner" (default) leaves out managers' devices (Admin → Team); "all" = everyone. */
 export async function sendAdminPush(p: { title: string; body: string; url: string; tag: string; audience?: "owner" | "all" }): Promise<number> {
+  const [web, app] = await Promise.all([sendWebPush(p), sendAppPush({ ...p, kind: "alert" })]);
+  return web + app;
+}
+
+/** Browser (web push) part of sendAdminPush. */
+async function sendWebPush(p: { title: string; body: string; url: string; tag: string; audience?: "owner" | "all" }): Promise<number> {
   try {
     if (!ensureConfigured()) return 0;
     const supabase = getServerSupabase();

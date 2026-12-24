@@ -10,6 +10,7 @@
 // requireAdmin() stays OWNER-ONLY, so every existing server action is closed to managers by
 // default. Only the order actions a manager needs call requireStaff().
 import { cache } from "react";
+import { headers } from "next/headers";
 import { getSupabaseServerClient } from "@/lib/supabase/ssr-server";
 import { getServerSupabase } from "@/lib/supabase/server";
 
@@ -45,12 +46,9 @@ export async function findStaff(email: string) {
   }
 }
 
-/** Who is signed in to the admin (once per request), or null. */
-export const getAdminIdentity = cache(async (): Promise<AdminIdentity | null> => {
-  const {
-    data: { user },
-  } = await getSupabaseServerClient().auth.getUser();
-  const email = user?.email?.toLowerCase();
+/** The admin identity for a signed-in email (owner / active manager), or null. */
+export async function identityForEmail(rawEmail: string | null | undefined): Promise<AdminIdentity | null> {
+  const email = rawEmail?.toLowerCase();
   if (!email) return null;
   const owners = ownerEmails();
   if (owners.includes(email)) {
@@ -68,6 +66,32 @@ export const getAdminIdentity = cache(async (): Promise<AdminIdentity | null> =>
     return { role: "owner", email, name: "মালিক", staffId: null, avatarUrl: null, mustChangePassword: false };
   }
   return null;
+}
+
+/** The Android admin app sends the same Supabase login as `Authorization: Bearer <access token>`
+ *  (app/api/app/*). Only a JWT is tried — the old mobile API key is not one. */
+async function bearerEmail(): Promise<string | null> {
+  try {
+    const h = headers().get("authorization") || "";
+    const token = h.replace(/^Bearer\s+/i, "").trim();
+    if (!token || token.split(".").length !== 3) return null;
+    const { data } = await getServerSupabase().auth.getUser(token);
+    return data.user?.email ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Who is signed in to the admin (once per request), or null: the web admin's cookie
+ *  session, or the app's bearer token. Every server action's role check goes through here. */
+export const getAdminIdentity = cache(async (): Promise<AdminIdentity | null> => {
+  let email: string | null | undefined = null;
+  try {
+    const { data: { user } } = await getSupabaseServerClient().auth.getUser();
+    email = user?.email;
+  } catch { /* no cookie context */ }
+  if (!email) email = await bearerEmail();
+  return identityForEmail(email);
 });
 
 /** Owner only. Throws for managers and everyone else. (Every action that doesn't say

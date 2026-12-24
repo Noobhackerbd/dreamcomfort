@@ -524,6 +524,7 @@ export async function placeOrder(input: PlaceOrderInput): Promise<PlaceOrderResu
         total: snap.total,
         customerName: name,
         area: input.area?.trim() || input.city?.trim() || null,
+        phone,
       }));
       // AI checks the delivery address (shown on the order card in Admin → Orders).
       keepAlive(checkOrderAddressById(order.id));

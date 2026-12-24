@@ -124,7 +124,7 @@ export async function createChatOrder(s: ChatbotSettings, d: ChatOrderDetails, c
   const { error: iErr } = await db.from("order_items").insert(priced.lines.map((l) => ({ ...l, order_id: order!.id })));
   if (iErr) return { ok: false as const, error: iErr.message };
 
-  await sendOrderPush({ id: order.id, orderNumber: order.order_number, total: Number(order.total), customerName: d.name, area: String(row.area) });
+  await sendOrderPush({ id: order.id, orderNumber: order.order_number, total: Number(order.total), customerName: d.name, area: String(row.area), phone: String((row as any).customer_phone || "") });
   queueAddressCheck(order.id);
   return { ok: true as const, duplicate: false, orderNumber: order.order_number as string, total: Number(order.total) };
 }
