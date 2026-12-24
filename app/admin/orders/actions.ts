@@ -277,6 +277,7 @@ interface CarryBeeForm {
   weightKg: number;
   productDescription: string;
   productType?: number;
+  courierNote?: string;
   cityId?: number;
   zoneId?: number;
   areaId?: number;
@@ -306,6 +307,7 @@ export async function sendToCarryBeeCustom(orderId: string, form: CarryBeeForm) 
     itemWeightGrams: Math.max(1, Math.round((Number(form.weightKg) || 0.5) * 1000)),
     productDescription: form.productDescription,
     productType: form.productType,
+    specialInstruction: form.courierNote?.trim() || undefined,
     merchantOrderId: order.order_number,
     cityId: form.cityId,
     zoneId: form.zoneId,
@@ -419,6 +421,7 @@ export async function saveOrderInfo(
     district?: string;
     postcode?: string;
     notes?: string;
+    courier_note?: string; // the only note the courier gets
     created_at?: string | null; // ISO (UTC) — the order date/time
   }
 ) {
@@ -450,7 +453,16 @@ export async function saveOrderInfo(
   }
   const { error } = await supabase.from("orders").update(patch).eq("id", orderId);
   if (error) return { ok: false, error: error.message };
-  const changed = changedFields(before ?? {}, patch, ["customer_name", "customer_phone", "customer_email", "address_line", "area", "city", "district", "postcode", "notes", "created_at"]);
+  const changed: Record<string, unknown> = changedFields(before ?? {}, patch, ["customer_name", "customer_phone", "customer_email", "address_line", "area", "city", "district", "postcode", "notes", "created_at"]);
+  // The courier note is its own column (supabase-migration-courier-note.sql); saved separately
+  // so the rest still saves on a database without it.
+  if (info.courier_note !== undefined) {
+    const cn = info.courier_note.trim().slice(0, 300) || null;
+    const { data: old } = await supabase.from("orders").select("courier_note").eq("id", orderId).maybeSingle();
+    const up = await supabase.from("orders").update({ courier_note: cn }).eq("id", orderId);
+    if (up.error && cn) return { ok: false, error: "কুরিয়ার নোট সেভ হয়নি — supabase-migration-courier-note.sql চালান।" };
+    if (!up.error && ((old as any)?.courier_note ?? null) !== cn) changed.courier_note = [(old as any)?.courier_note ?? null, cn];
+  }
   if (Object.keys(changed).length) await logOrderActivity(me, orderId, "edit_info", { changed });
   // Address edited → the AI checks it again.
   if (["address_line", "area", "city", "district"].some((k) => k in changed)) queueAddressCheck(orderId);
@@ -600,6 +612,7 @@ export interface ManualOrderInput {
   area?: string;
   city?: string;
   notes?: string;
+  courierNote?: string; // sent to the courier as the special instruction
   items: { productId: string; qty: number }[];
   customAmount?: number; // overrides computed total when > 0
   shippingFee?: number;
@@ -685,6 +698,10 @@ export async function createManualOrder(input: ManualOrderInput) {
     ({ data: order, error: oErr } = await supabase.from("orders").insert(orderRow).select("id, order_number, total").single());
   }
   if (oErr || !order) return { ok: false, error: oErr?.message ?? "অর্ডার তৈরি ব্যর্থ।" };
+  if (input.courierNote?.trim()) {
+    // Separate update: works before supabase-migration-courier-note.sql (then it is skipped).
+    await supabase.from("orders").update({ courier_note: input.courierNote.trim().slice(0, 300) }).eq("id", order.id);
+  }
 
   const { error: iErr } = await supabase
     .from("order_items")
@@ -780,6 +797,7 @@ export async function getOrderForPanel(orderId: string) {
       district: order.district ?? "",
       postcode: order.postcode ?? "",
       notes: order.notes ?? "",
+      courier_note: order.courier_note ?? "",
       courier: order.courier ?? "",
       tracking_id: order.tracking_id ?? "",
       payment_method: order.payment_method ?? "cod",

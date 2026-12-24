@@ -44,6 +44,7 @@ export default async function OrderDetail({ params }: { params: { id: string } }
         district: order.district ?? "",
         postcode: order.postcode ?? "",
         notes: order.notes ?? "",
+        courier_note: order.courier_note ?? "",
         courier: order.courier ?? "",
         tracking_id: order.tracking_id ?? "",
         payment_method: order.payment_method ?? "cod",

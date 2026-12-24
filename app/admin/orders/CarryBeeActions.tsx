@@ -25,6 +25,7 @@ export interface CbOrder {
   courier: string;
   trackingId: string;
   status?: string; // labels print only when "confirmed"
+  courierNote?: string; // the only note the courier gets
 }
 
 interface Opt { id: number; name: string }
@@ -171,6 +172,7 @@ function SendModal({
   const [weight, setWeight] = useState("0.5");
   const [amount, setAmount] = useState(String(order.total));
   const [desc, setDesc] = useState(order.description);
+  const [cnote, setCnote] = useState(order.courierNote ?? "");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
@@ -210,6 +212,7 @@ function SendModal({
       weightKg: Number(weight) || 0.5,
       productDescription: desc,
       productType,
+      courierNote: cnote,
       cityId: cityId || undefined,
       zoneId: zoneId || undefined,
       areaId: areaId || undefined,
@@ -294,6 +297,10 @@ function SendModal({
           <div className="sm:col-span-2">
             <label className={lbl}>Package Description *</label>
             <textarea value={desc} onChange={(e) => setDesc(e.target.value)} rows={2} className={cls} />
+          </div>
+          <div className="sm:col-span-2">
+            <label className={lbl}>🚚 Courier note (রাইডার দেখবে)</label>
+            <input value={cnote} onChange={(e) => setCnote(e.target.value)} className={cls} />
           </div>
           {err && <p className="sm:col-span-2 text-sm text-red-600">{err}</p>}
         </div>

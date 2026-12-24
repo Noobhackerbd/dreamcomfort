@@ -15,7 +15,8 @@ export interface ExtractedOrder {
   address: string;
   area: string;
   city: string;
-  note: string;
+  note: string;        // for the shop only
+  courier_note: string; // for the delivery rider
 }
 
 const EXTRACT_PROMPT = `You extract a delivery order from a screenshot for a Bangladeshi online shop.
@@ -24,7 +25,7 @@ The image is a Messenger/WhatsApp chat or an order note. Text may be in Bengali,
 Read the WHOLE image carefully — top to bottom — before answering. The customer often writes their details across several lines or messages, sometimes after labels like "নাম/Name", "মোবাইল/নম্বর/Phone/Number", "ঠিকানা/Address". Combine multi-line address parts into one address.
 
 Return ONLY a single JSON object with EXACTLY these keys and nothing else:
-{"name": "", "phone": "", "address": "", "area": "", "city": "", "note": ""}
+{"name": "", "phone": "", "address": "", "area": "", "city": "", "note": "", "courier_note": ""}
 
 Field rules:
 - name: the CUSTOMER's full name (not the shop/page name).
@@ -32,7 +33,8 @@ Field rules:
 - address: the FULL delivery address — house/road/village + landmark, joined into one line. Include everything the customer gave for delivery.
 - area: thana/upazila/area if present (e.g. Mirpur, Savar). Else "".
 - city: district/city if present (e.g. Dhaka, Chattogram). Else "".
-- note: any special delivery instruction. Else "".
+- courier_note: ONLY instructions the delivery rider needs — when to deliver, "call before coming", which gate/landmark, an alternative number to call. Short. Else "".
+- note: anything else worth keeping for the shop but NOT for the rider (gift, size/colour question, exchange, payment remark, follow-up). Else "". Never put the same text in both.
 
 Do NOT invent values. If a field is truly not in the image, use "". Prefer extracting SOMETHING for name/phone/address if it is present anywhere in the image — do not leave them empty just because they lack a label.
 Return ONLY the JSON object. No markdown, no explanation.`;
@@ -121,6 +123,7 @@ export async function extractOrderFromImage(
         area: String(p.area ?? "").trim(),
         city: String(p.city ?? "").trim(),
         note: String(p.note ?? "").trim(),
+        courier_note: String(p.courier_note ?? "").trim(),
       },
     };
   } catch (e: any) {

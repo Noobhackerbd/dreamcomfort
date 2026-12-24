@@ -59,7 +59,7 @@ export async function pushOrderToCourier(orderId: string, opts: { merchantOrderI
     itemQuantity: qty,
     itemWeightGrams: weightGrams,
     merchantOrderId: opts.merchantOrderId || order.order_number,
-    specialInstruction: order.notes || "",
+    specialInstruction: order.courier_note || "", // never the shop's own notes
     productDescription: productDesc,
   });
 

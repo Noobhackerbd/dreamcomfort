@@ -115,6 +115,7 @@ export interface OrderRow {
   status: string;
   created_at: string;
   notes?: string;
+  courier_note?: string;
   call_attempts?: number;
   is_booked?: boolean;
   booked_date?: string | null;
@@ -310,7 +311,7 @@ function CarryBeeSendToggle({ cbReady, order }: { cbReady: boolean; order: Order
               total: Number(order.total),
               quantity: (order.items ?? []).reduce((n, it) => n + Number(it.quantity || 0), 0) || 1,
               description: (order.items ?? []).map((it) => `${it.product_name} x${it.quantity}`).join(", "),
-              courier: order.courier ?? "", trackingId: order.tracking_id ?? "",
+              courier: order.courier ?? "", trackingId: order.tracking_id ?? "", courierNote: order.courier_note ?? "",
             }}
           />
           </div>
@@ -646,6 +647,9 @@ export function OrdersList({ orders, cbReady, bdcReady, isTrash, canPurge = true
                   )}
                   {o.status === "cancelled" && o.cancel_reason && (
                     <p className="mt-1 text-[11px] rounded px-1.5 py-0.5 inline-block truncate max-w-full" style={{ color: "#b91c1c", background: "#fdeaea" }}>ক্যান্সেলের কারণ: {o.cancel_reason}</p>
+                  )}
+                  {o.courier_note && o.courier_note.trim() && (
+                    <p className="mt-1 mr-1 text-[11px] rounded px-1.5 py-0.5 inline-block truncate max-w-full" style={{ color: "#1d4ed8", background: "#e8effd" }} title="কুরিয়ার নোট — কুরিয়ারে যায়">🚚 {o.courier_note}</p>
                   )}
                   {o.notes && o.notes.trim() && (
                     <p className="mt-1 text-[11px] rounded px-1.5 py-0.5 inline-block truncate max-w-full" style={{ color: "#9a6a12", background: "#fdf6e6" }}>{o.notes}</p>

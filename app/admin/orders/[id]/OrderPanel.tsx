@@ -36,6 +36,7 @@ export interface PanelOrder {
   district: string;
   postcode: string;
   notes: string;
+  courier_note?: string;
   courier: string;
   tracking_id: string;
   payment_method: string;
@@ -86,6 +87,7 @@ export function OrderPanel({ order, cbConfigured, embedded, onClose }: { order: 
   const [district, setDistrict] = useState(order.district);
   const [postcode, setPostcode] = useState(order.postcode);
   const [notes, setNotes] = useState(order.notes);
+  const [courierNote, setCourierNote] = useState(order.courier_note ?? "");
   const [dateVal, setDateVal] = useState(toBdInputValue(order.created_at));
   const [infoBusy, setInfoBusy] = useState(false);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
@@ -98,7 +100,7 @@ export function OrderPanel({ order, cbConfigured, embedded, onClose }: { order: 
       customer_phone: phone,
       customer_email: email,
       address_line: addr,
-      area, city, district, postcode, notes,
+      area, city, district, postcode, notes, courier_note: courierNote,
       created_at: bdInputValueToIso(dateVal),
     });
     setInfoBusy(false);
@@ -206,6 +208,7 @@ export function OrderPanel({ order, cbConfigured, embedded, onClose }: { order: 
     courier: order.courier,
     trackingId: order.tracking_id,
     status: order.status,
+    courierNote,
   };
 
   return (
@@ -358,7 +361,11 @@ export function OrderPanel({ order, cbConfigured, embedded, onClose }: { order: 
                 <input value={postcode} onChange={(e) => setPostcode(e.target.value)} className={inputCls} />
               </div>
               <div className="sm:col-span-2">
-                <label className={lblCls}>নোট</label>
+                <label className={lblCls}>🚚 কুরিয়ার নোট <span className="font-normal opacity-60">(শুধু এটাই কুরিয়ার/রাইডার পায়)</span></label>
+                <input value={courierNote} onChange={(e) => setCourierNote(e.target.value)} placeholder="যেমন: আসার আগে ফোন দিবেন" className={inputCls} />
+              </div>
+              <div className="sm:col-span-2">
+                <label className={lblCls}>নোট <span className="font-normal opacity-60">(শুধু আমাদের জন্য, কুরিয়ারে যায় না)</span></label>
                 <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} className={inputCls} />
               </div>
             </div>

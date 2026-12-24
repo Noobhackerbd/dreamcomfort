@@ -36,7 +36,7 @@ export function SiteMain({ children }: { children: React.ReactNode }) {
       id="main"
       className={
         isAdmin
-          ? "w-full flex-1 mx-auto max-w-[1400px] px-3 sm:px-5 lg:px-6 py-5"
+          ? "w-full flex-1" // the admin shell lays itself out edge to edge
           : "mx-auto max-w-6xl px-4 py-8 w-full flex-1"
       }
     >

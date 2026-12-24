@@ -76,6 +76,8 @@ export default async function AdminOrders({
   const hasAddressCheck = !acProbe.error;
   const crProbe = await supabase.from("orders").select("cancel_reason").limit(1);
   const hasCancelReason = !crProbe.error;
+  const cnProbe = await supabase.from("orders").select("courier_note").limit(1);
+  const hasCourierNote = !cnProbe.error;
 
   const SELECT_COLS =
     "id, order_number, customer_name, customer_phone, address_line, area, city, district, courier, tracking_id, total, status, notes, created_at, is_booked, booked_date" +
@@ -84,6 +86,7 @@ export default async function AdminOrders({
     (hasCourierStatus ? ", courier_status, courier_pickup_at, courier_last_raw" : "") +
     (hasAddressCheck ? ", address_check" : "") +
     (hasCancelReason ? ", cancel_reason" : "") +
+    (hasCourierNote ? ", courier_note" : "") +
     ", order_items(product_name, quantity, products(images))";
 
   const CALL_LIMIT = 3;
@@ -195,6 +198,7 @@ export default async function AdminOrders({
     total: Number(o.total ?? 0),
     status: o.status,
     notes: o.notes ?? "",
+    courier_note: o.courier_note ?? "",
     call_attempts: Number(o.call_attempts ?? 0),
     created_at: o.created_at,
     is_booked: !!o.is_booked,

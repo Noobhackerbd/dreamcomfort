@@ -620,7 +620,7 @@ export function buildSystemPrompt(s: ChatbotSettings): { rules: string; knowledg
     ] : []),
     ...(useOrderReply(s) ? [
       "- ORDER: when the customer wants to order or buy (e.g. \"অর্ডার করব\", \"order korbo\", \"নিবো\", \"kivabe order korbo\", \"confirm\") and has NOT yet given their name, full address and mobile number, reply with exactly [[ORDER]] and nothing else — the shop's saved order form is sent automatically. " + (useConfirmReply(s)
-        ? "Once they have given name, full address AND mobile number (in one message or across the chat), reply with ONLY the tag [[CONFIRM {\"name\":\"…\",\"phone\":\"01…\",\"address\":\"full address\",\"area\":\"inside or outside (Dhaka)\",\"color\":\"colour/design they chose, or empty\",\"qty\":1}]] (after the [[G:…]] tag) — valid JSON with the details exactly as the customer gave them. The shop's saved thank-you is sent and the order is created automatically. If something is missing or the mobile number doesn't look like a Bangladeshi number (11 digits starting 01), ask only for what is missing."
+        ? "Once they have given name, full address AND mobile number (in one message or across the chat), reply with ONLY the tag [[CONFIRM {\"name\":\"…\",\"phone\":\"01…\",\"address\":\"full address\",\"area\":\"inside or outside (Dhaka)\",\"color\":\"colour/design they chose, or empty\",\"qty\":1,\"courier_note\":\"rider instructions only, or empty\",\"note\":\"other remarks for the shop, or empty\"}]] (after the [[G:…]] tag) — valid JSON with the details exactly as the customer gave them. courier_note = ONLY what the delivery rider needs (delivery time, \"call before coming\", gate/landmark, another number); note = any other remark for the shop (gift, exchange, payment, later order); never the same text in both, never the address. The shop's saved thank-you is sent and the order is created automatically. If something is missing or the mobile number doesn't look like a Bangladeshi number (11 digits starting 01), ask only for what is missing."
         : "Once they send their details, confirm them back normally and say the team will call to confirm."),
     ] : []),
     ...(usePriceReply(s) ? [
@@ -838,6 +838,7 @@ export async function aiReply(history: ChatTurn[], settingsIn?: ChatbotSettings,
   }
 
   try {
+    let lastBody: Record<string, unknown> = body;
     let res = await call(body);
     if (res.status === 400 && catalog.length) {
       // A product photo Facebook-side couldn't be fetched — answer from text rather than fail.
@@ -852,10 +853,26 @@ export async function aiReply(history: ChatTurn[], settingsIn?: ChatbotSettings,
       const plain = { ...body };
       delete plain.thinking;
       delete plain.output_config;
+      lastBody = plain;
       res = await call(plain);
     }
-    const j: any = await res.json().catch(() => ({}));
+    let j: any = await res.json().catch(() => ({}));
     if (!res.ok) return { ok: false, error: j?.error?.message || `AI error ${res.status}` };
+    // The order tag ([[CONFIRM {…}]] with a Bangla address and notes) can be longer than the
+    // reply limit. Cut off mid-tag → ask once more with room, so the order isn't lost.
+    const textOf = (x: any) => (x?.content || []).filter((c: any) => c.type === "text").map((c: any) => c.text).join("");
+    if (j?.stop_reason === "max_tokens" && /\[\[\s*CONFIRM/i.test(textOf(j)) && !/\[\[\s*CONFIRM[\s\S]*\}\s*\]\]/i.test(textOf(j))) {
+      const first = j;
+      const r2 = await call({ ...lastBody, max_tokens: 1000 });
+      const j2: any = await r2.json().catch(() => ({}));
+      if (r2.ok) {
+        j = j2;
+        for (const k of ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"]) {
+          j.usage = j.usage || {};
+          j.usage[k] = Number(j.usage[k] || 0) + Number(first?.usage?.[k] || 0);
+        }
+      }
+    }
 
     const reply = (j.content || [])
       .filter((c: any) => c.type === "text")

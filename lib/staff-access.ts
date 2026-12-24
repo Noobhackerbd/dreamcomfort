@@ -4,7 +4,7 @@
 // Opening a page is not enough to change anything: every server action checks the role again
 // (requireAdmin = owner only; the order actions a manager uses call requireStaff).
 export const MANAGER_HOME = "/admin/today";
-const MANAGER_PATHS = ["/admin/today", "/admin/orders", "/admin/abandoned", "/admin/account", "/admin/login"];
+const MANAGER_PATHS = ["/admin/today", "/admin/orders", "/admin/abandoned", "/admin/shipping", "/admin/account", "/admin/login"];
 
 export function managerMayOpen(path: string): boolean {
   return MANAGER_PATHS.some((p) => path === p || path.startsWith(p + "/"));

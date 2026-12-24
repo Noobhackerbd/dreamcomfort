@@ -52,10 +52,10 @@ export function NotificationBell({ booked, pending, abandoned, lowStock, noEntry
 
   return (
     <div className="relative shrink-0">
-      <button onClick={() => setOpen((o) => !o)} className="relative h-10 w-10 rounded-xl dc-iconbtn flex items-center justify-center" aria-label="Notifications" title="Notifications">
+      <button onClick={() => setOpen((o) => !o)} className="relative h-9 w-9 rounded-lg dc-act flex items-center justify-center" aria-label="Notifications" title="Notifications">
         <Icon name="bell" className="h-5 w-5" />
         {count > 0 && (
-          <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full text-white text-[10px] font-bold flex items-center justify-center" style={{ background: "var(--a-coral)" }}>{count}</span>
+          <span className="absolute -top-0.5 -right-0.5 min-w-[17px] h-[17px] px-1 rounded-full text-white text-[10px] font-bold flex items-center justify-center ring-2 ring-white" style={{ background: "var(--a-coral)" }}>{count > 99 ? "99+" : count}</span>
         )}
       </button>
 

@@ -24,12 +24,12 @@ export function AdminMobileBar({
 
   return (
     <div
-      className="md:hidden sticky top-0 z-50 -mx-3 px-3 py-2.5 mb-2 flex items-center gap-2.5"
-      style={{ background: "var(--a-bg)", borderBottom: "1px solid var(--a-border)" }}
+      className="md:hidden sticky top-0 z-50 px-4 h-14 mb-3 flex items-center gap-2.5"
+      style={{ background: "rgba(255,255,255,.9)", backdropFilter: "saturate(180%) blur(10px)", WebkitBackdropFilter: "saturate(180%) blur(10px)", borderBottom: "1px solid var(--a-border)" }}
     >
-      <span className="h-10 w-10 rounded-xl dc-mark shrink-0"><img src="/admin-mark.png" alt={storeName} /></span>
+      <span className="h-8 w-8 rounded-lg dc-mark shrink-0"><img src="/admin-mark.png" alt={storeName} /></span>
       <div className="min-w-0 flex-1">
-        <p className="font-display font-bold leading-tight truncate">{sectionTitle}</p>
+        <p className="font-display text-[15px] font-semibold leading-tight truncate">{sectionTitle}</p>
         <p className="text-[11px] dc-muted leading-tight truncate">{storeName}</p>
       </div>
       <NotificationBell booked={notif.booked} pending={notif.pending} abandoned={notif.abandoned} lowStock={notif.lowStock} noEntry={notif.noEntry} returnsWaiting={notif.returnsWaiting} />

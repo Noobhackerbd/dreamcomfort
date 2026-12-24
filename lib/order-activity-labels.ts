@@ -5,7 +5,7 @@ const STATUS: Record<string, string> = {
 };
 const FIELD: Record<string, string> = {
   customer_name: "নাম", customer_phone: "ফোন", customer_email: "ইমেইল", address_line: "ঠিকানা",
-  area: "এলাকা", city: "শহর", district: "জেলা", postcode: "পোস্টকোড", notes: "নোট", created_at: "অর্ডারের সময়",
+  area: "এলাকা", city: "শহর", district: "জেলা", postcode: "পোস্টকোড", notes: "নোট", courier_note: "কুরিয়ার নোট", created_at: "অর্ডারের সময়",
 };
 const tk = (n: unknown) => `৳${Math.round(Number(n) || 0)}`;
 

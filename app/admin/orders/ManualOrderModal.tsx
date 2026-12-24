@@ -81,6 +81,7 @@ function Modal({
   const [area, setArea] = useState(initial?.area ?? "");
   const [city, setCity] = useState(initial?.city ?? "");
   const [notes, setNotes] = useState("");
+  const [courierNote, setCourierNote] = useState("");
   const [source, setSource] = useState<"whatsapp" | "messenger" | "phone" | "other">("whatsapp");
 
   const [productId, setProductId] = useState<string>(
@@ -156,6 +157,7 @@ function Modal({
       if (d.area) setArea(d.area);
       if (d.city) setCity(d.city);
       if (d.note) setNotes(d.note);
+      if (d.courier_note) setCourierNote(d.courier_note);
       setAiMsg("AI তথ্য পূরণ করেছে ✓ — যাচাই করে পণ্য ও দাম নির্বাচন করুন।");
     } catch (e: any) {
       setAiBusy(false);
@@ -175,6 +177,7 @@ function Modal({
       area,
       city,
       notes,
+      courierNote,
       items: [{ productId, qty: Math.max(1, Math.floor(Number(qty) || 1)) }],
       customAmount: Number(customAmount) || 0,
       shippingFee: Number(shipping) || 0,
@@ -240,6 +243,14 @@ function Modal({
             <div>
               <label className={lbl}>শহর / জেলা</label>
               <input value={city} onChange={(e) => setCity(e.target.value)} className={cls} />
+            </div>
+            <div>
+              <label className={lbl}>🚚 কুরিয়ার নোট <span className="font-normal text-gray-400">(রাইডার দেখবে)</span></label>
+              <input value={courierNote} onChange={(e) => setCourierNote(e.target.value)} placeholder="যেমন: আসার আগে ফোন দিবেন" className={cls} />
+            </div>
+            <div>
+              <label className={lbl}>নোট <span className="font-normal text-gray-400">(শুধু আমাদের জন্য)</span></label>
+              <input value={notes} onChange={(e) => setNotes(e.target.value)} className={cls} />
             </div>
           </div>
 

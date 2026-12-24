@@ -43,8 +43,10 @@ export function GlobalSearch() {
         setOpen(false);
       }
     }
+    const openIt = () => setOpen(true);
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("dc:open-search", openIt);
+    return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("dc:open-search", openIt); };
   }, []);
 
   useEffect(() => {
@@ -84,14 +86,14 @@ export function GlobalSearch() {
       <button
         onClick={() => setOpen(true)}
         aria-label="Search"
-        className="fixed z-[60] right-4 bottom-24 md:bottom-6 rounded-full flex items-center justify-center transition active:scale-95"
-        style={{ height: 52, width: 52, background: "var(--a-violet)", color: "#fff", boxShadow: "0 10px 24px rgba(109,90,230,.42)" }}
+        className="md:hidden fixed z-[60] right-4 bottom-24 rounded-full flex items-center justify-center transition active:scale-95"
+        style={{ height: 52, width: 52, background: "var(--a-primary)", color: "#fff", boxShadow: "0 10px 24px rgba(37,99,235,.35)" }}
       >
         <Icon name="search" className="h-5 w-5" />
       </button>
 
       {open && (
-        <div className="fixed inset-0 z-[100] flex items-start justify-center p-3 sm:p-6" style={{ background: "rgba(17,24,39,.45)" }} onClick={() => setOpen(false)}>
+        <div className="fixed inset-0 z-[100] flex items-start justify-center p-3 sm:p-6" style={{ background: "rgba(16,24,40,.35)", backdropFilter: "blur(2px)" }} onClick={() => setOpen(false)}>
           <div className="w-full max-w-xl mt-[6vh] dc-card overflow-hidden p-0" style={{ boxShadow: "var(--a-shadow-lg)" }} onClick={(e) => e.stopPropagation()}>
             {/* Input */}
             <div className="flex items-center gap-2.5 px-4 py-3" style={{ borderBottom: "1px solid var(--a-border)" }}>
