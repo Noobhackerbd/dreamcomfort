@@ -6,10 +6,11 @@ import { getServerSupabase } from "@/lib/supabase/server";
 import {
   aiReply, extractProductCards, extractPriceTag, extractOrderTag, extractNoMatchTag, extractGreetTag,
   extractMatchTag, extractConfirmTag, extractItemsTag, extractMaterialTag, extractFabricTag, extractBargainTag, extractHumanTag, pricePhotos, messengerText, personalize, usePriceReply, useGreetReply, useBargainReply, isPriceOffer, lowestProductPrice,
+  isPriceAsk, offerAmount, extractPhotosTag, BARGAIN_FINAL_TEXT_DEFAULT,
   type ChatTurn, type ChatImage, type ChatbotSettings, type ProductCard,
 } from "@/lib/chatbot";
 import { withPhotos, splitPhotos } from "@/lib/chat-media";
-import { parseConfirmDetails, createChatOrder, orderWhileAiPaused } from "@/lib/chat-orders";
+import { parseConfirmDetails, createChatOrder, orderWhileAiPaused, addToChatOrder, agreedPriceFor, bdMobile, DISCOUNT_NOTE_PREFIX } from "@/lib/chat-orders";
 
 export interface SendResult { ok: boolean; mid?: string; error?: string; code?: number }
 
@@ -85,6 +86,33 @@ export function isEmojiOnly(text: string): boolean {
   return rest.length === 0;
 }
 
+const namedCount = (s: ChatbotSettings) => s.products.filter((p) => p.name.trim()).length;
+const freeDelivery = (s: ChatbotSettings) => !Number(s.confirmReply?.shippingInside) && !Number(s.confirmReply?.shippingOutside);
+
+/** A saved reply, made comparable: no ম্যাম / স্যার / আপু / ভাইয়া, no spaces, emoji or punctuation. */
+function core(text: string): string {
+  return String(text || "")
+    .replace(/(?:আপু|ভাইয়া|ভাইয়া|ভাই|ম্যাডাম|ম্যাম|স্যার)/gu, "")
+    .replace(/[\s\p{P}\p{S}\p{Extended_Pictographic}\u200d\ufe0f]/gu, "");
+}
+/** Was this saved reply already sent in these messages? (compares its start) */
+export function sentBefore(texts: string[], saved: string): boolean {
+  const key = core(saved).slice(0, 30);
+  return key.length >= 10 && texts.some((t) => core(t).includes(key));
+}
+
+/** "Order details incomplete" → ask for just what's missing (from the AI's [[CONFIRM]] JSON). */
+export function missingDetailsAsk(json: string | null): string {
+  let j: any = {};
+  try { j = json ? JSON.parse(json) : {}; } catch { j = {}; }
+  const miss: string[] = [];
+  if (!String(j?.name || "").trim()) miss.push("নাম");
+  if (!String(j?.address || "").trim()) miss.push("সম্পূর্ণ ঠিকানা (জেলা, থানা, এলাকা)");
+  if (!bdMobile(String(j?.phone || ""))) miss.push(String(j?.phone || "").trim() ? "সঠিক ১১ ডিজিটের মোবাইল নম্বর (01…)" : "মোবাইল নম্বর");
+  if (!miss.length) miss.push("নাম, সম্পূর্ণ ঠিকানা আর মোবাইল নম্বর");
+  return `ধন্যবাদ ম্যাম! 😊 অর্ডারটি কনফার্ম করতে আপনার ${miss.join(" আর ")} দিন।`;
+}
+
 export interface IncomingMessage {
   conv: any;                 // the chat_conversations row
   to: string;                // the id to send replies to (Messenger PSID / WhatsApp number)
@@ -140,7 +168,7 @@ export async function handleCustomerMessage(s: ChatbotSettings, ch: ChatChannel,
     .order("created_at", { ascending: false })
     .limit(12);
   // Notes left for you in the inbox (order created / failed) are not part of the chat.
-  const history: ChatTurn[] = (rows ?? []).reverse().filter((r: any) => !/^(🧾|⚠️ অর্ডার|🙋)/.test(r.text || "")).map((r: any) => ({
+  const history: ChatTurn[] = (rows ?? []).reverse().filter((r: any) => !/^(🧾|⚠️ অর্ডার|🙋|💸)/.test(r.text || "")).map((r: any) => ({
     role: r.direction === "in" ? "customer" : "shop",
     text: splitPhotos(r.text).text,
   }));
@@ -171,6 +199,9 @@ export async function handleCustomerMessage(s: ChatbotSettings, ch: ChatChannel,
     // "900", "৮৫০ দিবো" — a lower price offer gets the saved "price is fixed" reply, every time
     // (never handed to you, never the AI's own wording).
     ai = { ...ai, ok: true, reply: "[[BARGAIN]]" };
+  } else if (!photoUrls.length && usePriceReply(s) && isPriceAsk(baseText)) {
+    // "Pp", "pp koto", "price?", "দাম কত" — always the saved price reply.
+    ai = { ...ai, ok: true, reply: "[[PRICE]]" };
   } else if (!photoUrls.length && isEmojiOnly(baseText) && useGreetReply(s)) {
     // A chat that opens with only an emoji ("😍", "👍", "❤️") is a hello: send the saved
     // greeting. Checked against the whole chat, not just the last 12 messages.
@@ -202,39 +233,98 @@ export async function handleCustomerMessage(s: ChatbotSettings, ch: ChatChannel,
     return;
   }
 
-  const gr = extractGreetTag(hu.text, s);
+  const shopSaid = history.filter((t) => t.role === "shop").map((t) => t.text);
+  const sendSaved = async (body: string, logUsage = true) => {
+    const sent = await ch.sendText(to, body);
+    if (!sent.ok) {
+      console.error(`[${ch.name}] saved reply failed:`, sent.error);
+      return false;
+    }
+    await db.from("chat_messages").insert({
+      conversation_id: conv.id, direction: "out", sender: "ai", text: body, mid: sent.mid ?? null, ...(logUsage ? usage : {}),
+    });
+    await db.from("chat_conversations").update({
+      last_message: body.split("\n")[0].slice(0, 200),
+      last_message_at: new Date().toISOString(),
+    }).eq("id", conv.id);
+    return true;
+  };
+  const note = (text: string) =>
+    db.from("chat_messages").insert({ conversation_id: conv.id, direction: "out", sender: "admin", text, mid: null });
+  const say = (t: string) => messengerText(personalize(t, ai.gender));
+
+  let gr = extractGreetTag(hu.text, s);
+  // Greeted already in this chat? Don't say hello twice — ask what they need instead.
+  if (gr.greet && sentBefore(shopSaid, s.greetReply.text)) {
+    gr = { text: "জি ম্যাম, বলুন কীভাবে সাহায্য করতে পারি? 😊", greet: false };
+  }
   const mt = extractMatchTag(gr.text, s);
   const cf = extractConfirmTag(mt.text, s);
   const it = extractItemsTag(cf.text, s);
   const ma = extractMaterialTag(it.text, s);
   const fb = extractFabricTag(ma.text, s);
   const bg = extractBargainTag(fb.text, s);
-  if (gr.greet || mt.match || cf.confirm || it.items || ma.material || fb.fabric || bg.bargain) {
-    const saved = gr.greet ? s.greetReply.text : mt.match ? s.matchReply.text : cf.confirm ? s.confirmReply.text : it.items ? s.itemsReply.text : ma.material ? s.materialReply.text : fb.fabric ? s.fabricReply.text : s.bargainReply.text;
-    const hello = messengerText(personalize(saved, ai.gender));
-    const sentHello = await ch.sendText(to, hello);
-    if (!sentHello.ok) {
-      console.error(`[${ch.name}] saved reply failed:`, sentHello.error);
+
+  // [[CONFIRM {…}]] → make the order FIRST; the thank-you goes only when it is really saved.
+  if (cf.confirm) {
+    const d = parseConfirmDetails(cf.json);
+    if (!d) { await sendSaved(say(missingDetailsAsk(cf.json))); return; }
+    if (s.confirmReply.createOrder === false) { await sendSaved(say(s.confirmReply.text)); return; }
+    const res = await createChatOrder(s, d, conv.name, (await agreedPriceFor(conv.id)) || undefined);
+    if (res.ok && res.duplicate) {
+      // They wrote again after ordering (often the colour) → add it to that order, short reply.
+      const added = await addToChatOrder(res.orderId, d).catch(() => false);
+      await sendSaved(say(d.color
+        ? `জি ম্যাম, ${d.color} কালারটি আপনার অর্ডারে নোট করে নিলাম ✅`
+        : "জি ম্যাম, আপনার অর্ডারটি আমাদের কাছে আছে ✅ আমাদের টিম কল করে কনফার্ম করে কুরিয়ারে পাঠিয়ে দেবে।"));
+      await note(`🧾 এই নম্বরে আগেই অর্ডার আছে: ${res.orderNumber} · ৳${res.total}${added ? " — কাস্টমারের নতুন কালার/নোট অর্ডারে যোগ করা হলো" : ""} — Admin → Orders (কাস্টমারকে পাঠানো হয়নি)`);
       return;
     }
-    await db.from("chat_messages").insert({
-      conversation_id: conv.id, direction: "out", sender: "ai", text: hello, mid: sentHello.mid ?? null, ...usage,
-    });
-    // Order details complete → add it to Admin → Orders, and leave a note in the inbox
-    // (the note is for you; it is not sent to the customer).
-    if (cf.confirm && s.confirmReply.createOrder !== false) {
-      const d = parseConfirmDetails(cf.json);
-      const res = d ? await createChatOrder(s, d, conv.name) : { ok: false as const, error: "name, address or a valid mobile number missing" };
-      const note = res.ok
-        ? `🧾 ${res.duplicate ? "এই নম্বরে আগেই অর্ডার আছে" : "অর্ডার তৈরি হয়েছে"}: ${res.orderNumber} · ৳${res.total} — Admin → Orders (কাস্টমারকে পাঠানো হয়নি)`
-        : `⚠️ অর্ডার তৈরি হয়নি: ${res.error}. নিজে অর্ডার তুলুন। (কাস্টমারকে পাঠানো হয়নি)`;
-      if (!res.ok) console.error(`[${ch.name}] chat order failed:`, res.error);
-      await db.from("chat_messages").insert({ conversation_id: conv.id, direction: "out", sender: "admin", text: note, mid: null });
+    if (!res.ok) {
+      console.error(`[${ch.name}] chat order failed:`, res.error);
+      await sendSaved(say("ধন্যবাদ ম্যাম, আপনার তথ্য পেয়েছি ✅ আমাদের টিম কিছুক্ষণের মধ্যে আপনার অর্ডারটি কনফার্ম করে দেবে।"));
+      await note(`⚠️ অর্ডার তৈরি হয়নি: ${res.error}. নিজে অর্ডার তুলুন। (কাস্টমারকে পাঠানো হয়নি)`);
+      return;
     }
-    await db.from("chat_conversations").update({
-      last_message: hello.split("\n")[0].slice(0, 200),
-      last_message_at: new Date().toISOString(),
-    }).eq("id", conv.id);
+    if (!(await sendSaved(say(s.confirmReply.text)))) return;
+    await note(`🧾 অর্ডার তৈরি হয়েছে: ${res.orderNumber} · ৳${res.total} — Admin → Orders (কাস্টমারকে পাঠানো হয়নি)`);
+    // No colour chosen yet (and there is more than one) → ask, so nobody has to chase it.
+    if (!d.color && namedCount(s) > 1) await sendSaved(say("ম্যাম, কোন কালারটি নিবেন জানাবেন? ছবি থেকে বেছে বললেই অর্ডারে নোট করে নেব 😊"), false);
+    return;
+  }
+
+  // [[BARGAIN]] → first time: "the price is fixed". Again: the last price (if one is set).
+  // After that: "can't go lower than that". The offer is noted in the chat so the order
+  // is made at that price.
+  if (bg.bargain && !(gr.greet || mt.match || it.items || ma.material || fb.fabric)) {
+    const br = s.bargainReply;
+    const normal = Number(s.confirmReply?.productPrice) || lowestProductPrice(s);
+    const fp = Math.floor(Number(br.finalPrice) || 0);
+    let body = br.text;
+    let offered = 0;
+    if (fp > 0 && fp < normal) {
+      const { data: past } = await db.from("chat_messages").select("sender, text")
+        .eq("conversation_id", conv.id).eq("direction", "out")
+        .order("created_at", { ascending: false }).limit(60);
+      const outs = (past ?? []) as { sender: string; text: string }[];
+      const alreadyOffered = outs.some((m) => m.sender === "admin" && String(m.text || "").startsWith("💸"));
+      const held = sentBefore(outs.filter((m) => m.sender === "ai").map((m) => m.text), br.text);
+      const offer = offerAmount(baseText);
+      if (alreadyOffered) {
+        body = `দুঃখিত ম্যাম, ৳${fp}-এর নিচে দেওয়া সম্ভব হচ্ছে না 🙏 এই দামে নিতে চাইলে আপনার নাম, সম্পূর্ণ ঠিকানা আর মোবাইল নম্বর দিন — অর্ডার কনফার্ম করে দিচ্ছি 😊`;
+      } else if (held || (offer >= fp && offer < normal)) {
+        offered = offer >= fp && offer < normal ? offer : fp;
+        body = (br.finalText?.trim() || BARGAIN_FINAL_TEXT_DEFAULT).replace(/\{price\}/g, String(offered));
+      }
+    }
+    if (!(await sendSaved(say(body)))) return;
+    if (offered) await note(`${DISCOUNT_NOTE_PREFIX}${offered} — এই চ্যাটের অর্ডার এই দামে উঠবে (কাস্টমারকে পাঠানো হয়নি)`);
+    return;
+  }
+
+  if (gr.greet || mt.match || it.items || ma.material || fb.fabric) {
+    const saved = gr.greet ? s.greetReply.text : mt.match ? s.matchReply.text : it.items ? s.itemsReply.text : ma.material ? s.materialReply.text : s.fabricReply.text;
+    await sendSaved(say(saved));
     return;
   }
 
@@ -251,13 +341,15 @@ export async function handleCustomerMessage(s: ChatbotSettings, ch: ChatChannel,
     await db.from("chat_messages").insert({
       conversation_id: conv.id, direction: "out", sender: "ai", text: body, mid: sentNm.mid ?? null, ...usage,
     });
-    const pics = nm.similar ? [{ url: nm.similar.image, name: nm.similar.name }] : pricePhotos(s);
+    // All our colours (not just the closest one) — then they can pick right away.
+    const all = pricePhotos(s);
+    const pics = all.length > 1 || !nm.similar ? all : [{ url: nm.similar.image, name: nm.similar.name }];
     if (pics.length) {
       const shown = await ch.sendImages(to, pics.map((p) => p.url));
       if (shown.ok) {
         await db.from("chat_messages").insert({
           conversation_id: conv.id, direction: "out", sender: "ai",
-          text: withPhotos(nm.similar ? `🖼️ ${nm.similar.name}${nm.similar.price ? ` — ${nm.similar.price}` : ""}` : photoCaption(pics), pics.map((p) => p.url)),
+          text: withPhotos(pics.length === 1 && nm.similar ? `🖼️ ${nm.similar.name}${nm.similar.price ? ` — ${nm.similar.price}` : ""}` : photoCaption(pics), pics.map((p) => p.url)),
           mid: shown.mid ?? null,
         });
       } else {
@@ -289,7 +381,10 @@ export async function handleCustomerMessage(s: ChatbotSettings, ch: ChatChannel,
         console.error(`[${ch.name}] price picture failed:`, pic.error);
       }
     }
-    const body = messengerText(personalize(pr.text, ai.gender));
+    // Price already told in this chat → just the photos and one short line, not the whole message again.
+    const body = sentBefore(shopSaid, pr.text)
+      ? say(`এগুলোই আমাদের সব কালার 👆 সেটের দাম ৳${Number(s.confirmReply?.productPrice) || lowestProductPrice(s)}${freeDelivery(s) ? ", সারা দেশে ফ্রি হোম ডেলিভারি" : ""}। কোন কালারটি পছন্দ, ম্যাম? 😊`)
+      : messengerText(personalize(pr.text, ai.gender));
     const sentPrice = await ch.sendText(to, body);
     if (!sentPrice.ok) {
       console.error(`[${ch.name}] price text failed:`, sentPrice.error);
@@ -326,19 +421,33 @@ export async function handleCustomerMessage(s: ChatbotSettings, ch: ChatChannel,
   }
 
   // [[SHOW:…]] in the reply → product photos with prices after the text.
-  const { text: replyText, cards } = extractProductCards(orderTag.text, s);
-  const say = personalize(replyText, ai.gender) || (cards.length ? "আমাদের পণ্যগুলোর ছবি আর দাম নিচে দিলাম 👇" : "");
-  if (!say) return;
+  const ph = extractPhotosTag(orderTag.text);
+  const { text: replyText, cards } = extractProductCards(ph.text, s);
+  const allPics = ph.photos ? pricePhotos(s) : [];
+  const out = personalize(replyText, ai.gender) || (cards.length ? "আমাদের পণ্যগুলোর ছবি আর দাম নিচে দিলাম 👇" : allPics.length ? "আমাদের সব কালারের ছবি দিলাম 👇" : "");
+  if (!out) return;
 
-  const sent = await ch.sendText(to, say);
+  const sent = await ch.sendText(to, out);
   if (!sent.ok) {
     console.error(`[${ch.name}] send failed:`, sent.error);
     return;
   }
   await db.from("chat_messages").insert({
-    conversation_id: conv.id, direction: "out", sender: "ai", text: say, mid: sent.mid ?? null, ...usage,
+    conversation_id: conv.id, direction: "out", sender: "ai", text: out, mid: sent.mid ?? null, ...usage,
   });
-  let last = say;
+  let last = out;
+
+  if (allPics.length) {
+    const shown = await ch.sendImages(to, allPics.map((p) => p.url));
+    if (shown.ok) {
+      await db.from("chat_messages").insert({
+        conversation_id: conv.id, direction: "out", sender: "ai",
+        text: withPhotos(photoCaption(allPics), allPics.map((p) => p.url)), mid: shown.mid ?? null,
+      });
+    } else {
+      console.error(`[${ch.name}] colour photos failed:`, shown.error);
+    }
+  }
 
   if (cards.length) {
     const shown = await ch.sendCards(to, cards);

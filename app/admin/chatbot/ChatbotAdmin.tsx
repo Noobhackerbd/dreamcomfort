@@ -22,7 +22,7 @@ type ConfirmReply = { enabled: boolean; text: string; createOrder: boolean; prod
 type ItemsReply = { enabled: boolean; text: string };
 type MaterialReply = { enabled: boolean; text: string };
 type FabricReply = { enabled: boolean; text: string };
-type BargainReply = { enabled: boolean; text: string };
+type BargainReply = { enabled: boolean; text: string; finalPrice?: number; finalText?: string };
 type NegativeComments = { enabled: boolean; action: "delete" | "hide"; dmText: string; notify: boolean };
 type CommentReply = { enabled: boolean; text: string };
 type FollowUp = { enabled: boolean; steps: { enabled: boolean; afterHours: number; text: string }[]; quiet: { enabled: boolean; from: number; to: number } };
@@ -542,6 +542,35 @@ function SavedReplyCard({ title, hint, value, onChange, rows = 7, children }: {
   );
 }
 
+/** Bargain, second time: an optional last price (delivery included). */
+function BargainFinal({ value, onChange }: { value: BargainReply; onChange: (v: BargainReply) => void }) {
+  const fp = Number(value.finalPrice) || 0;
+  return (
+    <div className="mt-3 grid gap-2 border-t pt-3 text-sm" style={{ borderColor: "var(--dc-border, #e5e7eb)" }}>
+      <label className="flex flex-wrap items-center gap-2">
+        <span className="font-semibold">শেষ দাম (দ্বিতীয়বার দরদাম করলে):</span>
+        <span>৳</span>
+        <input
+          type="number" min={0} inputMode="numeric" value={fp || ""} placeholder="0 = কখনো কমাবে না"
+          onChange={(e) => onChange({ ...value, finalPrice: Math.max(0, Math.floor(Number(e.target.value) || 0)) })}
+          className="dc-input w-32"
+        />
+      </label>
+      <p className="text-xs dc-muted">
+        প্রথমবার ওপরের লেখাটা যায়। আবার কম চাইলে (বা নিজেই এই দাম বা তার বেশি বললে) নিচের লেখাটা যায় আর চ্যাটে 💸 নোট থাকে — তারপর সেই চ্যাটের অর্ডার এই দামে ওঠে। এরপরও কম চাইলে “এর নিচে সম্ভব না” যায়। খালি বা 0 রাখলে সবসময় ওপরের লেখাটাই যাবে।
+      </p>
+      {fp > 0 && (
+        <textarea
+          value={value.finalText ?? ""} rows={4} className="dc-input"
+          placeholder="ঠিক আছে ম্যাম, আপনার জন্য ডেলিভারি চার্জসহ মোট ৳{price} রাখতে পারব…"
+          onChange={(e) => onChange({ ...value, finalText: e.target.value })}
+        />
+      )}
+      {fp > 0 && <p className="text-xs dc-muted">{"{price}"} এর জায়গায় শেষ দামটা বসে যায়।</p>}
+    </div>
+  );
+}
+
 /** Negative comments: delete or hide at once, optional apology DM, notification. */
 function NegativeCommentsCard({ value, onChange }: { value: NegativeComments; onChange: (v: NegativeComments) => void }) {
   const v = value ?? { enabled: true, action: "delete" as const, dmText: "", notify: true };
@@ -706,9 +735,11 @@ function SavedReplies({ training, setTraining }: { training: Training; setTraini
         title="দাম কমানোর অনুরোধ (Bargain)"
         hint="কেউ কম দাম বললে (“900”, “৮৫০ দিবো”) বা “কম হবে?”, “last koto”, “discount” জিজ্ঞেস করলে প্রতিবার এটা যায় — AI নিজে থেকে দাম নিয়ে কিছু বলে না, আর এই চ্যাট আপনার কাছেও পাঠায় না। শুধু একটা কম সংখ্যা লিখলে (প্রোডাক্টের সবচেয়ে কম দামের চেয়ে কম) AI ছাড়াই এটা যায়।"
         value={t.bargainReply}
-        onChange={(bargainReply) => set({ bargainReply })}
+        onChange={(bargainReply) => set({ bargainReply: { ...t.bargainReply, ...bargainReply } })}
         rows={6}
-      />
+      >
+        <BargainFinal value={t.bargainReply} onChange={(bargainReply) => set({ bargainReply })} />
+      </SavedReplyCard>
 
       <SavedReplyCard
         title="ফেসবুক কমেন্টের উত্তর (Comments)"

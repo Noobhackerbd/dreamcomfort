@@ -126,7 +126,12 @@ export async function saveTraining(input: {
           }
         : s.negativeComments,
       bargainReply: input.bargainReply
-        ? { enabled: !!input.bargainReply.enabled, text: clean(input.bargainReply.text, 1900) }
+        ? {
+            enabled: !!input.bargainReply.enabled,
+            text: clean(input.bargainReply.text, 1900),
+            finalPrice: Math.max(0, Math.min(100000, Math.floor(Number(input.bargainReply.finalPrice) || 0))),
+            finalText: clean(input.bargainReply.finalText ?? "", 1900),
+          }
         : s.bargainReply,
       commentReply: input.commentReply
         ? { enabled: !!input.commentReply.enabled, text: clean(input.commentReply.text, 600) }

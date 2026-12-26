@@ -12,7 +12,7 @@
 // normal chat (AI replies, follow-ups) takes over.
 import "server-only";
 import { getServerSupabase } from "@/lib/supabase/server";
-import {
+import { isPriceAsk,
   aiReply, extractHumanTag, extractGreetTag, extractMatchTag, extractConfirmTag, extractItemsTag, extractMaterialTag,
   extractFabricTag, extractBargainTag, extractNegativeTag, extractNoMatchTag, extractPriceTag, extractOrderTag, extractProductCards, messengerText, personalize,
   type ChatbotSettings,
@@ -158,6 +158,8 @@ export async function handleCommentChange(s: ChatbotSettings, change: any) {
     let ai = await aiReply([{ role: "customer", text: `(Facebook কমেন্ট) ${text}` }], s, name);
     if (!ai.ok || !ai.reply) return void (await log("AI failed", { error: (ai as any).error ?? null }));
     let reply: string = ai.reply;
+    // "Pp", "price?", "dam koto" — a buyer asking the price: never negative, always the price reply.
+    if (isPriceAsk(text)) reply = reply.replace(/\[\[\s*(?:NEGATIVE|HUMAN|GREET)\s*\]\]/gi, "").replace(/^(\s*\[\[G:[FMU]\]\])?[\s\S]*$/, (_m, g) => `${g || ""}[[PRICE]]`);
 
     // A question is never deleted ("fake na to?", "fraud naki?" is a buyer's doubt): ask again
     // for a proper answer instead.

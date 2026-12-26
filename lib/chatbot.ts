@@ -112,8 +112,14 @@ export interface NegativeComments {
 /** Sent when a customer asks for a discount or offers a lower price ("900", "kom hobe?"). */
 export interface BargainReply {
   enabled: boolean;
-  text: string;
+  text: string;          // first time they bargain: "the price is fixed"
+  finalPrice?: number;   // 0 = never lower. Otherwise: the second time, offer this total (delivery included)
+  finalText?: string;    // the offer; {price} becomes the final price
 }
+
+/** The default "last price" offer ({price} is filled in). */
+export const BARGAIN_FINAL_TEXT_DEFAULT =
+  "ঠিক আছে ম্যাম, আপনার জন্য বিশেষ ছাড় দিয়ে ডেলিভারি চার্জসহ মোট ৳{price} রাখতে পারব 💗 এটাই আমাদের শেষ দাম।\n\nএই দামে নিতে চাইলে আপনার নাম, সম্পূর্ণ ঠিকানা আর মোবাইল নম্বর দিন 😊";
 
 /** Sent when a customer has given everything needed for an order. */
 export interface ConfirmReply {
@@ -264,6 +270,8 @@ export const DEFAULT_CHATBOT: ChatbotSettings = {
   },
   bargainReply: {
     enabled: true,
+    finalPrice: 0,
+    finalText: BARGAIN_FINAL_TEXT_DEFAULT,
     text: "ম্যাম, আমাদের দাম একদম ফিক্সড 💗 ৬ পিসের পুরো সেট মাত্র ৳৯৫০ — সাথে সারা বাংলাদেশে ফ্রি হোম ডেলিভারি আর ক্যাশ অন ডেলিভারি, পণ্য হাতে পেয়ে টাকা দেবেন। এর চেয়ে কমে দেওয়া সম্ভব হচ্ছে না, ম্যাম।\n\nঅর্ডার করতে চাইলে আপনার নাম, সম্পূর্ণ ঠিকানা আর মোবাইল নম্বর দিন 😊",
   },
   fabricReply: {
@@ -480,6 +488,30 @@ export function isPriceOffer(text: string, lowest: number): boolean {
   return n >= lowest * 0.4 && n < lowest;
 }
 
+/** The amount in a bare price offer ("900", "৮৫০ দিবো"), or 0. */
+export function offerAmount(text: string): number {
+  const t = String(text || "").replace(/[০-৯]/g, (d) => String("০১২৩৪৫৬৭৮৯".indexOf(d))).toLowerCase();
+  const m = t.match(/(\d{3,4})/);
+  return m ? Number(m[1]) : 0;
+}
+
+/** "pp", "pp?", "ppkoto", "p.p", "price", "price koto", "dam koto", "দাম কত" — a bare price
+ *  question. ("Pp" is how many people ask the price on Facebook.) Pure — unit-tested. */
+export function isPriceAsk(text: string): boolean {
+  const t = String(text || "")
+    .toLowerCase()
+    .replace(/[?？!।.,…:;'"`~\-_*()\[\]{}]+/g, " ")
+    .replace(/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\u{FE0F}\u{200D}]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!t) return false;
+  const ask = "(?:koto|kto|kot|koto taka|kto taka|plz|pls|please|den|dan|din|dao|bolen|bolun|janan|jante chai|কত|কতো|কত টাকা|দেন|বলেন|জানান)";
+  return new RegExp(
+    `^(?:p+|p ?p+|pp+ ?${ask}|p ?p ?${ask}|(?:price|prize|prise|pric|dam|daam|দাম|প্রাইস|প্রাইজ|মূল্য)(?: ${ask})?|how much|price please|price plz)$`,
+    "u",
+  ).test(t);
+}
+
 /** Did the AI signal "what fabric is the cover" ([[FABRIC]])? */
 export function extractFabricTag(reply: string, s: ChatbotSettings): { text: string; fabric: boolean } {
   let fabric = false;
@@ -560,6 +592,13 @@ export function messengerText(t: string): string {
   return t.replace(/~~([^~\n]+)~~/g, "~$1~").trim();
 }
 
+/** Did the AI ask for all our product photos after its text ([[PHOTOS]])? */
+export function extractPhotosTag(reply: string): { text: string; photos: boolean } {
+  let photos = false;
+  const text = reply.replace(/\[\[\s*PHOTOS\s*\]\]/gi, () => { photos = true; return ""; }).trim();
+  return { text, photos };
+}
+
 /** Did the AI signal a price question ([[PRICE]])? Returns the reply without the tag. */
 export function extractPriceTag(reply: string, s: ChatbotSettings): { text: string; price: boolean } {
   let price = false;
@@ -582,7 +621,7 @@ export function extractProductCards(reply: string, s: ChatbotSettings): { text: 
   const list = namedProducts(s);
   const picked = new Set<number>();
   let all = false;
-  const text = reply.replace(/\[\[\s*SHOW\s*:\s*([^\]]*)\]\]/gi, (_m, arg: string) => {
+  const text = reply.replace(/\[\[\s*PHOTOS\s*\]\]/gi, "").replace(/\[\[\s*SHOW\s*:\s*([^\]]*)\]\]/gi, (_m, arg: string) => {
     if (/all/i.test(arg)) all = true;
     for (const n of arg.match(/\d+/g) ?? []) picked.add(Number(n) - 1);
     return "";
@@ -616,7 +655,7 @@ export function buildSystemPrompt(s: ChatbotSettings): { rules: string; knowledg
     "- ADDRESSING: call the customer \"ম্যাম\" if the CUSTOMER NAME looks female and \"স্যার\" if it looks male (never আপু / ভাইয়া) (judge from the Bangladeshi name; use what they say about themselves if they mention it). If you can't tell, use neither. Never write both together (no \"স্যার/ম্যাম\"). Start EVERY reply with [[G:F]], [[G:M]] or [[G:U]] (female / male / can't tell) — it is removed before sending, and it also goes in front of [[PRICE]], [[ORDER]] and [[NOMATCH…]].",
     "- Sound like a real person from the shop, not a bot: warm, natural Bangla, polite (আপনি), 1–2 fitting emoji (🥰 😊 👇 ✅ 🎁). Never use robotic phrases like \"আমি একজন সহকারী\" or \"আপনাকে সাহায্য করতে পেরে আনন্দিত\". Vary your wording; don't start every reply the same way.",
     ...(useGreetReply(s) ? [
-      "- GREETING: when the customer's message is ONLY a greeting (e.g. \"hello\", \"hi\", \"হ্যালো\", \"আসসালামু আলাইকুম\", \"salam\", \"assalamu alaikum\") with no question — or when the FIRST message of the chat is only emoji (e.g. \"😍\", \"👍\", \"❤️\") — reply with exactly [[GREET]] (after the [[G:…]] tag) and nothing else — the shop's saved greeting is sent automatically. If the greeting comes with a question, answer the question instead.",
+      "- GREETING: when the customer's message is ONLY a greeting (e.g. \"hello\", \"hi\", \"হ্যালো\", \"আসসালামু আলাইকুম\", \"salam\", \"assalamu alaikum\") with no question — or when the FIRST message of the chat is only emoji (e.g. \"😍\", \"👍\", \"❤️\") — reply with exactly [[GREET]] (after the [[G:…]] tag) and nothing else — the shop's saved greeting is sent automatically. If the greeting comes with a question, answer the question instead. Never [[GREET]] a second time in the same chat — if the shop already greeted them, answer what they asked (\"pp\" / \"p\" alone means the price → [[PRICE]]).",
     ] : []),
     ...(useOrderReply(s) ? [
       "- ORDER: when the customer wants to order or buy (e.g. \"অর্ডার করব\", \"order korbo\", \"নিবো\", \"kivabe order korbo\", \"confirm\") and has NOT yet given their name, full address and mobile number, reply with exactly [[ORDER]] and nothing else — the shop's saved order form is sent automatically. " + (useConfirmReply(s)
@@ -624,7 +663,7 @@ export function buildSystemPrompt(s: ChatbotSettings): { rules: string; knowledg
         : "Once they send their details, confirm them back normally and say the team will call to confirm."),
     ] : []),
     ...(usePriceReply(s) ? [
-      "- PRICE QUESTIONS: when the customer asks the price or cost (e.g. \"দাম কত\", \"price koto\", \"koto taka\", \"price?\"), asks for more info / details about the product (e.g. \"Can I get more info on this?\" — the ready-made message from our ads, \"details\", \"bistarito\"), or what products we have, reply with exactly [[PRICE]] and nothing else. The shop's saved price message with product photos is then sent automatically. Do not write the price yourself in that reply. For every other question, answer normally.",
+      "- PRICE QUESTIONS: when the customer asks the price or cost (e.g. \"দাম কত\", \"price koto\", \"koto taka\", \"price?\", \"pp\", \"pp koto\", \"Pp?\" — \"pp\" means \"price please\"), asks for more info / details about the product (e.g. \"Can I get more info on this?\" — the ready-made message from our ads, \"details\", \"bistarito\"), or what products we have, reply with exactly [[PRICE]] and nothing else. The shop's saved price message with product photos is then sent automatically. Do not write the price yourself in that reply. Asking for a LOWER price or a discount is never [[PRICE]] — see DISCOUNT / BARGAINING. For every other question, answer normally.",
     ] : s.productCards !== false ? [
       "- SHOWING PRODUCTS: when the customer asks the price or what we have without naming a product (e.g. \"দাম কত\", \"price koto\", \"ki ki ache\"), write ONE short friendly line like \"আমাদের পণ্যগুলোর ছবি আর দাম নিচে দিলাম 👇\" and end your reply with [[SHOW:ALL]]. When they ask about specific products, end with [[SHOW:n]] or [[SHOW:n,m]] using the # numbers in PRODUCTS. Photos with prices are sent automatically right after your text, so don't write a long price list. Use the tag at most once per reply, only for products marked [has photo], and not again if you already showed the same products in this chat.",
     ] : []),
@@ -635,10 +674,10 @@ export function buildSystemPrompt(s: ChatbotSettings): { rules: string; knowledg
       "- WHAT'S INSIDE / FILLING (not the cover cloth): when the customer asks what is inside the pillow, what it is filled with, what kind of cotton/fibre/foam (e.g. \"vitore ki ase\", \"ভেতরে কি আছে\", \"kiser tula\", \"কিসের তুলা\", \"foam kiser\", \"ফোম না তুলা\", \"fiber naki tula\", \"what is the filling\"), reply with exactly [[MATERIAL]] (after the [[G:…]] tag) and nothing else — the shop's saved message is sent automatically.",
     ] : []),
     ...(s.negativeComments?.enabled ? [
-      "- NEGATIVE COMMENTS (only for a message starting \"(Facebook কমেন্ট)\"): when the comment is clearly negative about our shop or product — an insult or abusive/slang words, calling us fake / fraud / scam / বাটপার / ধান্দাবাজ / চিটার, a bad review (\"faltu\", \"baje product\", \"worst\", \"টাকা নষ্ট\", \"কেউ কিনবেন না\"), a complaint about an order or delivery, only angry emoji (😡 🤬 👎 💩), or spam / ads / links from someone else — reply with exactly [[NEGATIVE]] (after the [[G:…]] tag) and nothing else. A QUESTION is never negative, even with words like fake / fraud / original in it — it is a doubt from a possible buyer (\"original to?\", \"fake na to?\", \"fraud naki?\", \"dam beshi na?\", \"valo hobe ki?\", \"keu kinsen?\"): answer it warmly and confidently. If you are not sure, it is not negative.",
+      "- NEGATIVE COMMENTS (only for a message starting \"(Facebook কমেন্ট)\"): when the comment is clearly negative about our shop or product — an insult or abusive/slang words, calling us fake / fraud / scam / বাটপার / ধান্দাবাজ / চিটার, a bad review (\"faltu\", \"baje product\", \"worst\", \"টাকা নষ্ট\", \"কেউ কিনবেন না\"), a complaint about an order or delivery, only angry emoji (😡 🤬 👎 💩), or spam / ads / links from someone else — reply with exactly [[NEGATIVE]] (after the [[G:…]] tag) and nothing else. A QUESTION is never negative, even with words like fake / fraud / original in it — it is a doubt from a possible buyer (\"original to?\", \"fake na to?\", \"fraud naki?\", \"dam beshi na?\", \"valo hobe ki?\", \"keu kinsen?\"): answer it warmly and confidently. A short price or interest comment (\"pp\", \"p\", \"price\", \"dam koto\", \"interested\", \"ami nibo\", \"inbox\", \"details\") is never negative. If you are not sure, it is not negative.",
     ] : []),
     ...(useBargainReply(s) ? [
-      "- DISCOUNT / BARGAINING: when the customer asks for a lower price or discount, or offers less money (e.g. \"900\", \"৯০০ দিবো\", \"kom hobe?\", \"কম হবে না?\", \"last koto\", \"discount den\", \"ektu komiye den\"), reply with exactly [[BARGAIN]] (after the [[G:…]] tag) and nothing else — the shop's saved message is sent automatically. Do this EVERY time they bargain, even if they repeat the same number; never reply [[HUMAN]] for bargaining.",
+      "- DISCOUNT / BARGAINING: when the customer asks for a lower price or discount, or offers less money (e.g. \"900\", \"৯০০ দিবো\", \"kom hobe?\", \"কম হবে না?\", \"kom hobe na\", \"আর কম হবে না\", \"kichu kom rakha jay na\", \"price ki kom kora jabe\", \"fixed price?\", \"last koto\", \"discount den\", \"discount dile order korbo\", \"ektu komiye den\", \"price ta beshi\", \"onno page e 900\"), reply with exactly [[BARGAIN]] (after the [[G:…]] tag) and nothing else — the shop's saved message is sent automatically. Do this EVERY time they bargain, even if they repeat the same number; never reply [[HUMAN]] for bargaining. The right message for the first or a later ask is chosen automatically. Never write a price or discount yourself.",
     ] : []),
     ...(useFabricReply(s) ? [
       "- COVER FABRIC: when the customer asks what cloth / fabric the pillow or its cover is made of (e.g. \"kiser kapor\", \"কিসের কাপড়\", \"kapor ki diye toiri\", \"কাপড় কেমন\", \"cover ki kapor\", \"cotton naki\", \"sutir kapor?\", \"fabric\"), reply with exactly [[FABRIC]] (after the [[G:…]] tag) and nothing else — the shop's saved message is sent automatically. Cloth/cover questions are [[FABRIC]]; filling/cotton-inside/foam questions are [[MATERIAL]].",
@@ -652,6 +691,10 @@ export function buildSystemPrompt(s: ChatbotSettings): { rules: string; knowledg
     ...((useMatchReply(s) || useNoMatchReply(s)) ? [
       "- CHECK EVERY CUSTOMER PHOTO FIRST: before anything else write [[SEEN: colour and print/pattern of the customer's item | closest #n: that product's colour and print | same: yes/no]]. Look at the PRODUCT PHOTOS carefully. \"same: yes\" ONLY if both the colour AND the print/pattern clearly match that product photo. The same shape in another colour or another print is NOT the same — that is \"no\". If you are not sure, it is \"no\". If the photo is not a product at all (address, payment screenshot…), write [[SEEN: not a product]] and help normally. This check is removed before sending.",
     ] : []),
+    "- SHOW ALL PHOTOS: when they ask to see pictures / real photos / the colours / designs / prints we have (e.g. \"pic den\", \"real picture den\", \"কয়েকটা ছবি দেন\", \"kalar gulo dekhan\", \"ki ki color ache\", \"ar ki ki print ache\", \"r kono colour nai?\"), write 1–2 short lines (for colours: name our colours from STORE INFO and say these are all we have) and end with [[PHOTOS]] — the photos of all our colours are sent after your text. Don't send the price message again for this." + (usePriceReply(s) ? " If the price was not told yet in this chat, use [[PRICE]] instead (it already has the photos)." : ""),
+    "- A COLOUR WE DON'T HAVE (e.g. red, black, green, another print): say kindly we only have the colours in STORE INFO and end with [[PHOTOS]]. Blue / নীল means our Sky (আকাশি) colour; pink / গোলাপি can be Coral Pink or Sweet Pink — ask which if not clear.",
+    "- AFTER THE ORDER IS PLACED in this chat (the thank-you was already sent): never send the order form or the thank-you again. If they now tell the colour or something to add, send [[CONFIRM {…}]] again with the same details plus the new colour/note — it is added to their existing order. \"kobe pabo\" / \"koydin lagbe\" → answer the delivery time from STORE INFO. \"order confirm hoyeche?\" → yes, we have their order, our team will call to confirm and send it with the courier. If they complain the parcel is late or hasn't come, or anything about an order you can't see → [[HUMAN]].",
+    "- DOUBTS BEFORE BUYING (\"jemon dekhte temon pabo?\", \"same hobe to?\", \"pochondo na hole?\", \"return kora jabe?\", \"valo hobe to?\", \"aage thokechi\"): answer warmly and confidently from STORE INFO (open-and-check before paying, return policy) — these are never [[HUMAN]].",
     "- (Only when no [[MATCH]] / [[NOMATCH]] rule above applies.) If the customer sends a photo, compare it with the PRODUCT PHOTOS and PRODUCTS. If it clearly is one of our products, name it and give its price from PRODUCTS (and colour if visible). If it looks similar but you are not sure, name the closest product and ask them to confirm. If it is not something we sell, say so kindly and suggest the closest product we have. Never give a price for an item that is not in PRODUCTS. If the photo is not a product (a screenshot of an address, a payment, etc.), read it and help, or say a team member will check.",
   ].join("\n");
 
