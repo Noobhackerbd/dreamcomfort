@@ -3,11 +3,10 @@ package com.dreamcomfort.admin
 import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.content.ContentResolver
 import android.media.AudioAttributes
-import android.media.RingtoneManager
+import android.net.Uri
 import android.os.Build
-import com.dreamcomfort.admin.data.Api
-import com.dreamcomfort.admin.data.Session
 import com.dreamcomfort.admin.push.Push
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
@@ -15,7 +14,6 @@ import com.google.firebase.FirebaseOptions
 class App : Application() {
     override fun onCreate() {
         super.onCreate()
-        Api.session = Session(this)
         createChannels()
         initFirebase()
     }
@@ -23,19 +21,24 @@ class App : Application() {
     private fun createChannels() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val nm = getSystemService(NotificationManager::class.java)
-        val sound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+        nm.deleteNotificationChannel("orders") // v1.0 channel (default sound)
+        // The same "new order" sound as the web admin.
+        val sound = Uri.parse("${ContentResolver.SCHEME_ANDROID_RESOURCE}://$packageName/${R.raw.new_order}")
         val attrs = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_NOTIFICATION_EVENT)
+            .setUsage(AudioAttributes.USAGE_NOTIFICATION)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .build()
         nm.createNotificationChannel(NotificationChannel(Push.CH_ORDERS, "নতুন অর্ডার", NotificationManager.IMPORTANCE_HIGH).apply {
             description = "প্রতিটা নতুন অর্ডারে সাথে সাথে শব্দসহ নোটিফিকেশন"
-            enableVibration(true)
-            vibrationPattern = longArrayOf(0, 250, 120, 250)
             setSound(sound, attrs)
+            enableVibration(true)
+            vibrationPattern = longArrayOf(0, 300, 150, 300)
             enableLights(true)
             lightColor = 0xFF2563EB.toInt()
-            lockscreenVisibility = android.app.Notification.VISIBILITY_PRIVATE
+        })
+        nm.createNotificationChannel(NotificationChannel(Push.CH_QUIET, "নতুন অর্ডার (অ্যাপ খোলা থাকলে)", NotificationManager.IMPORTANCE_DEFAULT).apply {
+            description = "অ্যাপ খোলা থাকলে admin পেজ নিজেই শব্দ করে, তাই এখানে শব্দ নেই"
+            setSound(null, null)
         })
         nm.createNotificationChannel(NotificationChannel(Push.CH_ALERTS, "কুরিয়ার ও অন্যান্য সতর্কতা", NotificationManager.IMPORTANCE_DEFAULT).apply {
             description = "কুরিয়ার সমস্যা, WhatsApp বট বন্ধ, রিটার্ন ইত্যাদি"

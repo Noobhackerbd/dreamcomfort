@@ -1,30 +1,19 @@
-# DC Admin — native Android app
+# DC Admin — Android app
 
-Kotlin + Jetpack Compose. Package `com.dreamcomfort.adminapp` (it installs next to the old
+Kotlin (WebView + Firebase push). Package `com.dreamcomfort.adminapp` (it installs next to the old
 TWA app `com.dreamcomfort.admin`, which can be uninstalled).
 
-## What it does
-- **Login once.** It uses the web admin's own email and password, then stays signed in until you
-  press Log out (or the password is changed on the website). There is no fingerprint lock.
-- **Native screens:**
-  - Home: orders, revenue, confirm rate, KPIs, needs attention, latest orders.
-  - Orders: search by number, name, phone or IP; filter chips; the AI address chip; the call
-    counter (tapping Call counts the attempt and opens the dialer); Booked; the same-device / IP
-    flag; the courier note; Confirm; and "আবার পাঠান" when the courier rejected the order.
-  - Order detail: progress steps; the customer with their courier success %; Call / WhatsApp /
-    copy; the call log with Reset; the AI address panel (check again, put back the old address,
-    apply the AI address); the IP / device flag; items and COD; courier status and resend;
-    editing the courier note; the timeline; Cancel with a reason; the next-step button.
-  - Shipping: shipped per day with a 7-day strip, and confirmed-not-shipped grouped by what is
-    holding each order up.
-  - Alerts: work waiting, booked call-backs, latest orders, and the notification setting.
-  - More: every web-admin section.
-- **Other sections** (Products, Analytics, Visitor map, Chat Bot, Settings…) open the web page
-  inside the app, already signed in. These will be replaced by native screens step by step.
-- **Push:** Firebase Cloud Messaging. The "New order" channel is loud and has Call and Open
-  buttons. Pushes arrive even when the app is closed.
+## What it does (v1.1)
+- **The app *is* the web admin.** It shows www.dreamcomfortbd.com/admin inside the app, so every page and every feature is exactly the same, and it updates the moment the website changes.
+- **What the app adds:**
+  - Instant **push notifications with the admin's own new-order sound** (`res/raw/new_order.mp3`), even when the phone is locked or the app is closed. Each order notification has Call and Open buttons.
+  - When the app is open, the notification is silent, because the admin page plays the sound itself.
+  - Stays signed in: the website login cookie lasts 400 days and refreshes by itself.
+  - Camera for parcel scanning, file downloads (CSV exports), printing (`window.print`), and WhatsApp / phone links that open the phone's own apps.
+- **Login is the website's own login page.** After you sign in, the app reads the session from the page cookie and sends this phone's push token to `/api/app/push`. Signing out on the website turns pushes off for this phone.
+- v1.0 had separate native screens. They were removed in favour of the exact web copy.
 
-The server side lives in the website: `app/api/app/*`, `lib/app-api.ts` and `lib/fcm.ts`.
+The server side lives in the website: `app/api/app/push`, `lib/fcm.ts`, and `lib/admin-auth.ts`, which accepts the app's bearer token.
 
 ## Build
 ```
