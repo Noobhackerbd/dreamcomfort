@@ -4,6 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import dynamic from "next/dynamic";
 import { taka, bdDateTime } from "@/lib/format";
 import { Icon } from "@/components/admin/icons";
 import { CarryBeeActions } from "./CarryBeeActions";
@@ -15,6 +16,8 @@ import { OrderChatButton } from "./OrderChat";
 import { CancelReasonModal } from "@/components/admin/CancelReasonModal";
 import { bulkTrashOrders, bulkRestoreOrders, bulkPurgeOrders, logCallAttempt, resetCallAttempts, refreshCarryBeeStatus, updateOrderStatus, resendToCarryBee, checkOrderAddress, checkAddressesBatch, applyAlignedAddress, revertAiAddress, logCallClick } from "./actions";
 import { addressText, type AddressCheck } from "@/lib/address-text";
+// The map (Leaflet) loads only when an IP chip is clicked.
+const IpLocationPopup = dynamic(() => import("./IpLocationPopup"), { ssr: false });
 
 // Soft pastel status pills (matches the storefront's gentle palette).
 const STATUS_META: Record<string, { label: string; icon: string; bg: string; fg: string }> = {
@@ -127,7 +130,7 @@ export interface OrderRow {
   address_check?: AddressCheck | null; // undefined = column not there yet
   cancel_reason?: string | null;
   ipRisk?: import("@/lib/ip-risk").IpRisk | null;
-  ipGeo?: { ip: string | null; city: string | null; region: string | null; country: string | null } | null;
+  ipGeo?: { ip: string | null; city: string | null; region: string | null; country: string | null; lat?: number | null; lng?: number | null } | null;
   items: { product_name: string; quantity: number; image?: string | null }[];
   courierRatio?: import("@/lib/bdcourier").CourierRatio | null;
   courierCheckedAt?: number | null;
@@ -497,6 +500,8 @@ export function OrdersList({ orders, cbReady, bdcReady, isTrash, canPurge = true
   const [err, setErr] = useState<string | null>(null);
   const [code, setCode] = useState("");
   const [editId, setEditId] = useState<string | null>(null);
+  const [ipFor, setIpFor] = useState<string | null>(null);
+  const ipOrder = ipFor ? orders.find((x) => x.id === ipFor) : null;
   const [lastCalledId, setLastCalledId] = useState<string | null>(null);
   // AI address checks: saved ones from the page, plus ones checked now for orders without one.
   const [checks, setChecks] = useState<Record<string, AddressCheck>>({});
@@ -670,11 +675,11 @@ export function OrdersList({ orders, cbReady, bdcReady, isTrash, canPurge = true
                   )}
                   {o.ipRisk && <IpRiskChip r={o.ipRisk} />}
                   {o.ipGeo && (o.ipGeo.city || o.ipGeo.ip) && (
-                    <Link href={canPurge ? "/admin/visitors?r=orders" : "#"} onClick={(e) => { if (!canPurge) e.preventDefault(); }} className="mt-0.5 mr-1 inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10.5px] font-semibold"
+                    <button type="button" onClick={() => setIpFor(o.id)} className="mt-0.5 mr-1 inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10.5px] font-semibold"
                       style={{ background: "var(--a-border-soft, #f2f4f7)", color: "var(--a-muted, #475467)" }}
-                      title={`অর্ডারটা এই IP থেকে এসেছে (আনুমানিক এলাকা): ${o.ipGeo.ip ?? "?"} · ${[o.ipGeo.city, o.ipGeo.region, o.ipGeo.country].filter(Boolean).join(", ")}`}>
+                      title={`অর্ডারটা এই IP থেকে এসেছে (আনুমানিক এলাকা): ${o.ipGeo.ip ?? "?"} · ${[o.ipGeo.city, o.ipGeo.region, o.ipGeo.country].filter(Boolean).join(", ")} — ক্লিক করলে ম্যাপে দেখাবে`}>
                       <Icon name="map" className="h-3 w-3" />IP · {o.ipGeo.city || o.ipGeo.region || o.ipGeo.country || o.ipGeo.ip}
-                    </Link>
+                    </button>
                   )}
                   {o.status === "cancelled" && o.cancel_reason && (
                     <p className="mt-1 text-[11px] rounded px-1.5 py-0.5 inline-block truncate max-w-full" style={{ color: "#b91c1c", background: "#fdeaea" }}>ক্যান্সেলের কারণ: {o.cancel_reason}</p>
@@ -716,6 +721,13 @@ export function OrdersList({ orders, cbReady, bdcReady, isTrash, canPurge = true
 
       {/* Order edit popup */}
       <OrderEditModal orderId={editId} cbReady={cbReady} onClose={() => setEditId(null)} />
+      {ipOrder?.ipGeo && (
+        <IpLocationPopup
+          geo={{ ip: ipOrder.ipGeo.ip, city: ipOrder.ipGeo.city, region: ipOrder.ipGeo.region, country: ipOrder.ipGeo.country, lat: ipOrder.ipGeo.lat ?? null, lng: ipOrder.ipGeo.lng ?? null }}
+          orderNumber={ipOrder.order_number}
+          onClose={() => setIpFor(null)}
+        />
+      )}
 
       {/* Sticky bulk-action bar */}
       {someSelected && (

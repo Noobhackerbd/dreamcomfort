@@ -122,13 +122,65 @@ export interface IncomingMessage {
   photoUrls: string[];       // photos in this message (for the inbox)
   loadPhotos: () => Promise<ChatImage[]>; // the photos as data, for the AI
   isPlainText: boolean;      // text or button (not a sticker / file / voice)
+  isSticker?: boolean;       // a sticker or the 👍 (like) button
   fromAd?: boolean;          // came from a click-to-WhatsApp / click-to-Messenger ad
 }
+
+const LIKE_NUDGE = "ধন্যবাদ ম্যাম 😊 পছন্দ হলে অর্ডার করতে আপনার নাম, সম্পূর্ণ ঠিকানা আর মোবাইল নম্বর দিন।";
+const LIKE_THANKS = "ধন্যবাদ ম্যাম ❤️";
+
+/**
+ * The customer sent 👍, a sticker or only emoji. Many chats from ads start like this.
+ *  - nothing about the product sent yet → the saved hello (once) + the price message with photos
+ *  - price already sent → "like it? send name, address, phone" (once), afterwards just thanks
+ *  - order already made → thanks
+ * Never answers a like with another reply twice in a row (no 👍 ping-pong).
+ */
+async function reactToLike(s: ChatbotSettings, ch: ChatChannel, conv: any, to: string, mid: string | null) {
+  const db = getServerSupabase();
+  const { data } = await db.from("chat_messages").select("sender, text")
+    .eq("conversation_id", conv.id).eq("direction", "out")
+    .order("created_at", { ascending: false }).limit(40);
+  const all = ((data ?? []) as { sender: string; text: string }[]).map((r) => String(r.text || ""));
+  const said = all.filter((t) => !/^(🧾|⚠️ অর্ডার|🙋|💸)/.test(t));
+  const gender = conv.gender === "F" || conv.gender === "M" ? conv.gender : "U";
+  const say = (t: string) => messengerText(personalize(t, gender));
+  if (said[0] && (sentBefore([said[0]], LIKE_NUDGE) || core(said[0]) === core(LIKE_THANKS))) return;
+
+  const send = async (body: string) => {
+    const r = await ch.sendText(to, body);
+    if (!r.ok) { console.error(`[${ch.name}] like reply failed:`, r.error); return false; }
+    await db.from("chat_messages").insert({ conversation_id: conv.id, direction: "out", sender: "ai", text: body, mid: r.mid ?? null });
+    await db.from("chat_conversations").update({ last_message: body.split("\n")[0].slice(0, 200), last_message_at: new Date().toISOString() }).eq("id", conv.id);
+    return true;
+  };
+
+  const ordered = all.some((t) => t.startsWith("🧾")) || (useConfirmReplyText(s) && sentBefore(said, s.confirmReply.text));
+  const priceSent = usePriceReply(s) && sentBefore(said, s.priceReply.text);
+  ch.typing?.(to, mid);
+  if (ordered) { await send(say(LIKE_THANKS)); return; }
+  if (priceSent) { await send(say(sentBefore(said, LIKE_NUDGE) ? LIKE_THANKS : LIKE_NUDGE)); return; }
+
+  if (useGreetReply(s) && !sentBefore(said, s.greetReply.text)) await send(say(s.greetReply.text));
+  if (!usePriceReply(s)) return;
+  const pics = pricePhotos(s);
+  if (pics.length) {
+    const shown = await ch.sendImages(to, pics.map((p) => p.url));
+    if (shown.ok) {
+      await db.from("chat_messages").insert({
+        conversation_id: conv.id, direction: "out", sender: "ai",
+        text: withPhotos(photoCaption(pics), pics.map((p) => p.url)), mid: shown.mid ?? null,
+      });
+    } else console.error(`[${ch.name}] price picture failed:`, shown.error);
+  }
+  await send(say(s.priceReply.text));
+}
+const useConfirmReplyText = (s: ChatbotSettings) => !!s.confirmReply?.text?.trim();
 
 /** Store a customer's message and, if the AI is on for this chat, answer it. */
 export async function handleCustomerMessage(s: ChatbotSettings, ch: ChatChannel, m: IncomingMessage) {
   const db = getServerSupabase();
-  const { conv, to, text, baseText, mid, photoUrls, loadPhotos, isPlainText, fromAd } = m;
+  const { conv, to, text, baseText, mid, photoUrls, loadPhotos, isPlainText, fromAd, isSticker } = m;
 
   // Customer message. A duplicate mid means Facebook is retrying — already handled.
   const { error: insErr } = await db.from("chat_messages").insert({
@@ -147,7 +199,13 @@ export async function handleCustomerMessage(s: ChatbotSettings, ch: ChatChannel,
   // harmless if supabase-migration-chat-followup.sql hasn't been run yet.)
   await db.from("chat_conversations").update({ followup_step: 0 }).eq("id", conv.id);
 
-  // Stickers, videos, voice and files wait for a human. Photos go to the AI (if on).
+  // 👍, a sticker or only emoji ("❤️", "😍") → answered without the AI (see reactToLike).
+  if (s.autoReply && conv.ai_enabled && !photoUrls.length && (isSticker || (isPlainText && isEmojiOnly(baseText)))) {
+    await reactToLike(s, ch, conv, to, mid).catch((e) => console.error(`[${ch.name}] like reply failed:`, e?.message || e));
+    return;
+  }
+
+  // Videos, voice and files wait for a human. Photos go to the AI (if on).
   const aiCanRead = isPlainText || (photoUrls.length > 0 && s.photoMatch !== false);
   if (!s.autoReply || !conv.ai_enabled || !aiCanRead) {
     // The AI won't answer (someone is replying by hand, or the bot is off) — but if the

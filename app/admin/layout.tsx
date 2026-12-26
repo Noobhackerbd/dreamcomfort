@@ -140,6 +140,7 @@ const NAV = [
   { href: "/admin/orders", label: "Orders", icon: "orders", badgeKey: "bookedDue", group: "Sales" },
   { href: "/admin/shipping", label: "Shipping", icon: "box", badgeKey: "unshippedLate", group: "Sales" },
   { href: "/admin/dispatch", label: "Dispatch", icon: "truck", badgeKey: "noEntry", group: "Sales" },
+  { href: "/admin/courier-hold", label: "কুরিয়ার Hold", icon: "clock", badgeKey: "courierHold", group: "Sales" },
   { href: "/admin/print-station", label: "Print Station", icon: "print", group: "Sales" },
   { href: "/admin/returns", label: "Returns", icon: "refresh", badgeKey: "returnsWaiting", group: "Sales" },
   { href: "/admin/courier-audit", label: "কুরিয়ার হিসাব", icon: "money", group: "Sales" },
@@ -200,7 +201,7 @@ export default async function AdminLayout({
   const allNotif = await getNotifications();
   // A manager hears only about orders: no stock, returns, courier or support alerts.
   const notif = isOwner ? allNotif : { ...allNotif, lowStock: 0, support: 0, returnsWaiting: 0, noEntry: 0 };
-  const badges: Record<string, number> = { abandoned: notif.abandoned, bookedDue: notif.booked.length, support: notif.support, returnsWaiting: notif.returnsWaiting, noEntry: notif.noEntry, unshippedLate: notif.unshippedLate };
+  const badges: Record<string, number> = { abandoned: notif.abandoned, bookedDue: notif.booked.length, support: notif.support, returnsWaiting: notif.returnsWaiting, noEntry: notif.noEntry, unshippedLate: notif.unshippedLate, courierHold: notif.courierHold };
   const navItems: NavItem[] = (isOwner ? NAV : MANAGER_NAV).map((n) => ({
     href: n.href,
     label: n.label,

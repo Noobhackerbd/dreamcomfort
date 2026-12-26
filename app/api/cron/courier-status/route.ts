@@ -1,10 +1,10 @@
 // app/api/cron/courier-status/route.ts
-// Hourly re-check of each order's courier status (CarryBee and Pathao).
+// Every 30 minutes: re-check of each order's courier status (CarryBee and Pathao).
 //
 // Each run checks, in this order (several parcels at a time, within ~50s):
 //   1. Fix-ups — orders the old matcher marked delivered from "Assigned for delivery".
 //   2. Active parcels — sent to CarryBee, not yet delivered/returned/cancelled, not
-//      checked in the last 50 minutes (stalest first).
+//      checked in the last 25 minutes (stalest first).
 //   3. Recent finals — delivered/returned in the last 12 days, re-checked every 6 hours,
 //      to catch a parcel that flips later (delivered → returned, returned → delivered).
 // See lib/courier-status.ts for what each courier status does to the order.
@@ -26,7 +26,7 @@ const TIME_BUDGET_MS = 50000;  // stop before the 60s limit
 const PARALLEL = 6;            // CarryBee calls at once
 const LOOKBACK_DAYS = 45;      // active parcels older than this are ignored
 const FINAL_RECHECK_DAYS = 12; // keep watching delivered/returned this long
-const ACTIVE_STALE_MIN = 50;
+const ACTIVE_STALE_MIN = 25;   // runs every 30 min (vercel.json)
 const FINAL_STALE_H = 6;
 const NO_ENTRY_AFTER_H = 2;    // handed to the courier but still "pickup requested" this long → alert
 

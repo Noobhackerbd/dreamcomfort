@@ -27,6 +27,7 @@ const STATUS_FILTERS = [
   { value: "shipped", label: "Shipped" },
   { value: "courier_transit", label: "In transit" },
   { value: "missed_entry", label: "Missed Entry" },
+  { value: "courier_hold", label: "On Hold" },
   { value: "delivered", label: "Delivered" },
   { value: "cancelled", label: "Cancelled" },
   { value: "returned", label: "Returned" },
@@ -113,6 +114,11 @@ export default async function AdminOrders({
         // Parcel stuck at "pickup requested" for 20h+ — the courier never collected it.
         q = hasCourierStatus
           ? q.eq("courier_status", "pickup_requested").lte("courier_pickup_at", MISSED_CUTOFF)
+          : q.eq("id", "00000000-0000-0000-0000-000000000000");
+      } else if (statusFilter === "courier_hold") {
+        // The courier put the parcel on hold — waiting for us / the customer.
+        q = hasCourierStatus
+          ? q.eq("courier_status", "hold").not("status", "in", "(delivered,returned,cancelled)")
           : q.eq("id", "00000000-0000-0000-0000-000000000000");
       } else if (statusFilter === "courier_transit") {
         // Picked up and moving, not yet delivered/returned.
@@ -282,14 +288,14 @@ export default async function AdminOrders({
   if (rows.length) {
     const [risk, geoRes] = await Promise.all([
       isTrash ? Promise.resolve(new Map()) : ipRiskFor((orders ?? []) as any[]),
-      supabase.from("order_geo").select("order_id, ip, city, region, country").in("order_id", rows.map((r) => r.id)),
+      supabase.from("order_geo").select("order_id, ip, city, region, country, lat, lng").in("order_id", rows.map((r) => r.id)),
     ]);
     const geoById = new Map(((geoRes.data ?? []) as any[]).map((g) => [g.order_id, g]));
     for (const r of rows) {
       const k = risk.get(r.id);
       if (k) r.ipRisk = k;
       const g = geoById.get(r.id);
-      if (g) r.ipGeo = { ip: g.ip ?? null, city: g.city ?? null, region: g.region ?? null, country: g.country ?? null };
+      if (g) r.ipGeo = { ip: g.ip ?? null, city: g.city ?? null, region: g.region ?? null, country: g.country ?? null, lat: g.lat != null ? Number(g.lat) : null, lng: g.lng != null ? Number(g.lng) : null };
     }
   }
 
