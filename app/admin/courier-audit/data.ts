@@ -53,14 +53,25 @@ async function pageAll<T>(q: (a: number, b: number) => any, cap = 20000): Promis
   return { rows, error: null };
 }
 
-export async function auditData(days: number, only: CourierKey | "all") {
+/** Start of a Bangladesh day "YYYY-MM-DD" as UTC ms. */
+export const bdDayMs = (d: string) => Date.parse(`${d}T00:00:00+06:00`);
+export const todayStartMs = () => bdDayStart();
+
+/** The oldest uploaded invoice line (for "সব সময়"). */
+export async function firstInvoiceDate(): Promise<number | null> {
+  const { data } = await getServerSupabase().from("courier_invoice_lines").select("line_date").not("line_date", "is", null).order("line_date", { ascending: true }).limit(1);
+  const d = (data as any)?.[0]?.line_date;
+  return d ? Date.parse(d) : null;
+}
+
+export async function auditData(range: { from: number; to: number }, only: CourierKey | "all") {
   const db = getServerSupabase();
   const now = Date.now();
-  const from = bdDayStart(now) - (days - 1) * DAY;
-  const fromIso = new Date(from).toISOString();
+  const from = range.from;
+  const to = Math.min(range.to, now + DAY);
 
   // Invoice lines around the window (payments come after delivery; return fees can be late).
-  const lres = await pageAll<Line>((a, b) => db.from("courier_invoice_lines").select("*").gte("line_date", new Date(from - 20 * DAY).toISOString()).order("line_date", { ascending: true }).range(a, b), 40000);
+  const lres = await pageAll<Line>((a, b) => db.from("courier_invoice_lines").select("*").gte("line_date", new Date(from - 20 * DAY).toISOString()).lte("line_date", new Date(to + 60 * DAY).toISOString()).order("line_date", { ascending: true }).range(a, b), 40000);
   if (lres.error) return { ready: false as const, error: String(lres.error.message || lres.error) };
   const lines = lres.rows.map((l) => ({ ...l, collectable: n(l.collectable), collected: n(l.collected), delivery_fee: n(l.delivery_fee), cod_fee: n(l.cod_fee), discount: n(l.discount), promo: n(l.promo), additional: n(l.additional), compensation: n(l.compensation), adjustment: n(l.adjustment), final_fee: n(l.final_fee), payout: n(l.payout) }));
   const useLine = (l: Line) => only === "all" || l.courier === only;
@@ -75,7 +86,7 @@ export async function auditData(days: number, only: CourierKey | "all") {
 
   // Our delivered + returned courier orders that could fall in the window.
   const cols = "id, order_number, customer_name, customer_phone, total, status, courier, tracking_id, courier_status, courier_status_at, created_at, returned_at, return_received_at";
-  let ores = await pageAll<Ord>((a, b) => db.from("orders").select(cols).in("status", ["delivered", "returned"]).gte("created_at", new Date(from - 45 * DAY).toISOString()).is("deleted_at", null).order("created_at", { ascending: true }).range(a, b));
+  let ores = await pageAll<Ord>((a, b) => db.from("orders").select(cols).in("status", ["delivered", "returned"]).gte("created_at", new Date(from - 45 * DAY).toISOString()).lte("created_at", new Date(to).toISOString()).is("deleted_at", null).order("created_at", { ascending: true }).range(a, b));
   if (ores.error) ores = await pageAll<Ord>((a, b) => db.from("orders").select(cols.replace(", returned_at, return_received_at", "")).in("status", ["delivered", "returned"]).gte("created_at", new Date(from - 45 * DAY).toISOString()).order("created_at", { ascending: true }).range(a, b));
   const orders = ores.rows.filter((o) => courierKey(o.courier) && (only === "all" || courierKey(o.courier) === only)).map((o) => ({ ...o, total: n(o.total) }));
   const byId = new Map(orders.map((o) => [o.id, o]));
@@ -83,9 +94,11 @@ export async function auditData(days: number, only: CourierKey | "all") {
   // When each order turned delivered (timeline), else the courier status time.
   const deliveredAt = new Map<string, number>();
   const delivered = orders.filter((o) => o.status === "delivered");
-  for (let i = 0; i < delivered.length; i += 150) {
-    const { data } = await db.from("order_activity").select("order_id, created_at").eq("action", "status").eq("detail->>to", "delivered").in("order_id", delivered.slice(i, i + 150).map((o) => o.id));
-    for (const a of (data ?? []) as any[]) { const t = Date.parse(a.created_at); if (!deliveredAt.has(a.order_id) || t > deliveredAt.get(a.order_id)!) deliveredAt.set(a.order_id, t); }
+  const chunks: string[][] = [];
+  for (let i = 0; i < delivered.length; i += 150) chunks.push(delivered.slice(i, i + 150).map((o) => o.id));
+  for (let i = 0; i < chunks.length; i += 8) { // 8 at a time: long ranges stay fast
+    const res = await Promise.all(chunks.slice(i, i + 8).map((ids) => db.from("order_activity").select("order_id, created_at").eq("action", "status").eq("detail->>to", "delivered").in("order_id", ids)));
+    for (const { data } of res) for (const a of (data ?? []) as any[]) { const t = Date.parse(a.created_at); if (!deliveredAt.has(a.order_id) || t > deliveredAt.get(a.order_id)!) deliveredAt.set(a.order_id, t); }
   }
 
   const linesByCons = new Map<string, Line[]>();
@@ -103,7 +116,7 @@ export async function auditData(days: number, only: CourierKey | "all") {
   const deliveredInWindow = delivered.map((o) => {
     const t = deliveredAt.get(o.id) ?? (o.courier_status === "delivered" && o.courier_status_at ? Date.parse(o.courier_status_at) : Date.parse(o.created_at));
     return { o, t };
-  }).filter((x) => x.t >= from);
+  }).filter((x) => x.t >= from && x.t < to);
   const missing = deliveredInWindow.filter(({ o }) => !linesOf(o).some((l) => DELIVERY.has(l.line_type)) && o.tracking_id).map(({ o }) => o.tracking_id!);
   for (let i = 0; i < missing.length; i += 200) {
     const { data } = await db.from("courier_invoice_lines").select("*").in("consignment", missing.slice(i, i + 200));
@@ -115,7 +128,7 @@ export async function auditData(days: number, only: CourierKey | "all") {
 
   // ---------------------------------------------------------------- daily + unpaid
   const dayMap = new Map<string, DayRow>();
-  for (let t = from; t <= now; t += DAY) dayMap.set(bdDay(t), { d: bdDay(t), delivered: 0, amount: 0, paidCount: 0, payout: 0, fees: 0, unpaidCount: 0, unpaidAmount: 0 });
+  for (let t = from; t < Math.min(to, now + 1); t += DAY) dayMap.set(bdDay(t), { d: bdDay(t), delivered: 0, amount: 0, paidCount: 0, payout: 0, fees: 0, unpaidCount: 0, unpaidAmount: 0 });
   const unpaid: UnpaidRow[] = [];
   let notChecked = 0;
   for (const { o, t } of deliveredInWindow) {
@@ -136,7 +149,7 @@ export async function auditData(days: number, only: CourierKey | "all") {
   unpaid.sort((a, b) => b.days - a.days);
 
   // ---------------------------------------------------------------- problems
-  const inWin = lines.filter((l) => useLine(l) && l.line_date && Date.parse(l.line_date) >= from);
+  const inWin = lines.filter((l) => useLine(l) && l.line_date && Date.parse(l.line_date) >= from && Date.parse(l.line_date) < to);
   // Orders behind those lines that weren't loaded above.
   const need = Array.from(new Set(inWin.map((l) => l.order_id).filter((x): x is string => !!x && !byId.has(x))));
   for (let i = 0; i < need.length; i += 200) {
@@ -202,7 +215,7 @@ export async function auditData(days: number, only: CourierKey | "all") {
       returnedAt: new Date(t).toISOString(), received: !!o.return_received_at, receivedAt: o.return_received_at ?? null,
       days: Math.floor((now - t) / DAY), fee: Math.max(0, Math.round(fee * 100) / 100),
     };
-  }).filter((r) => Date.parse(r.returnedAt) >= from).sort((a, b) => Number(a.received) - Number(b.received) || b.days - a.days);
+  }).filter((r) => Date.parse(r.returnedAt) >= from && Date.parse(r.returnedAt) < to).sort((a, b) => Number(a.received) - Number(b.received) || b.days - a.days);
 
   // ---------------------------------------------------------------- totals
   const winLines = inWin;
@@ -240,7 +253,7 @@ export async function auditData(days: number, only: CourierKey | "all") {
     kpi,
     days: dayRows.reverse(),
     unpaid,
-    problems: problems.slice(0, 400),
+    problems: problems.slice(0, 600),
     problemCount: problems.length,
     returns,
     files: Array.from(files.values()).map((f) => ({ ...f, courier: Array.from(f.courier), payout: Math.round(f.payout * 100) / 100 })),

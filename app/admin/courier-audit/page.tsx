@@ -5,7 +5,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getAdminIdentity } from "@/lib/admin-auth";
 import { Icon } from "@/components/admin/icons";
-import { auditData, type CourierKey } from "./data";
+import { auditData, firstInvoiceDate, bdDayMs, todayStartMs, type CourierKey, type DayRow } from "./data";
 import { UploadBox, RemoveFileButton } from "./UploadBox";
 
 export const dynamic = "force-dynamic";
@@ -27,23 +27,49 @@ const TABS = [
   { k: "invoices", l: "Invoice ফাইল", i: "copy" },
 ] as const;
 
-export default async function CourierAuditPage({ searchParams }: { searchParams: { d?: string; c?: string; tab?: string } }) {
+const RANGES: { k: string; l: string }[] = [
+  { k: "7", l: "৭ দিন" }, { k: "30", l: "৩০ দিন" }, { k: "90", l: "৯০ দিন" },
+  { k: "180", l: "৬ মাস" }, { k: "365", l: "১ বছর" }, { k: "all", l: "সব সময়" },
+];
+const DAYMS = 86_400_000;
+const isDay = (v?: string) => !!v && /^\d{4}-\d{2}-\d{2}$/.test(v);
+
+export default async function CourierAuditPage({ searchParams }: { searchParams: { d?: string; c?: string; tab?: string; from?: string; to?: string } }) {
   const me = await getAdminIdentity();
   if (!me) redirect("/admin/login");
   if (me.role !== "owner") redirect("/admin/today");
-  const days = [7, 30, 90].includes(Number(searchParams.d)) ? Number(searchParams.d) : 30;
+  const custom = isDay(searchParams.from) || isDay(searchParams.to);
+  const d = custom ? "custom" : RANGES.some((r) => r.k === searchParams.d) ? searchParams.d! : "30";
   const c = (["pathao", "carrybee"].includes(searchParams.c || "") ? searchParams.c : "all") as CourierKey | "all";
   const tab = TABS.some((t) => t.k === searchParams.tab) ? searchParams.tab! : "daily";
-  const href = (p: { d?: number; c?: string; tab?: string }) => {
+  const today = todayStartMs();
+  let from: number, to: number;
+  if (custom) {
+    from = isDay(searchParams.from) ? bdDayMs(searchParams.from!) : (await firstInvoiceDate()) ?? today - 29 * DAYMS;
+    to = isDay(searchParams.to) ? bdDayMs(searchParams.to!) + DAYMS : today + DAYMS;
+  } else if (d === "all") {
+    const first = await firstInvoiceDate();
+    from = first ? bdDayMs(new Date(first + 6 * 3600000).toISOString().slice(0, 10)) : today - 89 * DAYMS;
+    to = today + DAYMS;
+  } else {
+    from = today - (Number(d) - 1) * DAYMS;
+    to = today + DAYMS;
+  }
+  const href = (p: { d?: string; c?: string; tab?: string }) => {
     const sp = new URLSearchParams();
-    const nd = p.d ?? days, nc = p.c ?? c, nt = p.tab ?? tab;
-    if (nd !== 30) sp.set("d", String(nd));
+    const nc = p.c ?? c, nt = p.tab ?? tab;
+    if (p.d) { if (p.d !== "30") sp.set("d", p.d); }
+    else if (custom) { if (searchParams.from) sp.set("from", searchParams.from); if (searchParams.to) sp.set("to", searchParams.to); }
+    else if (d !== "30") sp.set("d", d);
     if (nc !== "all") sp.set("c", nc);
     if (nt !== "daily") sp.set("tab", nt);
     const q = sp.toString();
     return `/admin/courier-audit${q ? `?${q}` : ""}`;
   };
-  const data = await auditData(days, c);
+  const data = await auditData({ from, to }, c);
+  const monthly = to - from > 92 * DAYMS;
+  const fromDay = new Date(from + 6 * 3600000).toISOString().slice(0, 10);
+  const toDay = new Date(to - DAYMS + 6 * 3600000).toISOString().slice(0, 10);
 
   return (
     <div className="min-w-0">
@@ -59,9 +85,17 @@ export default async function CourierAuditPage({ searchParams }: { searchParams:
       ) : (
         <>
           <div className="flex flex-wrap items-center gap-2 mb-4">
-            {[7, 30, 90].map((d) => (
-              <Link key={d} href={href({ d })} className={"rounded-full border px-3.5 py-1.5 text-[13px] font-semibold " + (days === d ? "dc-pill-active" : "dc-pill")}>{bn(d)} দিন</Link>
+            {RANGES.map((r) => (
+              <Link key={r.k} href={href({ d: r.k })} className={"rounded-full border px-3.5 py-1.5 text-[13px] font-semibold " + (d === r.k ? "dc-pill-active" : "dc-pill")}>{r.l}</Link>
             ))}
+            <form action="/admin/courier-audit" className="inline-flex items-center gap-1.5 text-[13px]">
+              {c !== "all" && <input type="hidden" name="c" value={c} />}
+              {tab !== "daily" && <input type="hidden" name="tab" value={tab} />}
+              <input type="date" name="from" defaultValue={fromDay} className="dc-input h-8 px-2 text-[13px]" aria-label="শুরুর তারিখ" />
+              <span className="dc-muted">–</span>
+              <input type="date" name="to" defaultValue={toDay} className="dc-input h-8 px-2 text-[13px]" aria-label="শেষ তারিখ" />
+              <button type="submit" className={"rounded-full border px-3 py-1.5 text-[13px] font-semibold " + (custom ? "dc-pill-active" : "dc-pill")}>দেখুন</button>
+            </form>
             <span className="h-5 w-px" style={{ background: "var(--a-border)" }} />
             {[["all", "সব কুরিয়ার"], ["pathao", "Pathao"], ["carrybee", "CarryBee"]].map(([k, l]) => (
               <Link key={k} href={href({ c: k })} className={"rounded-full border px-3.5 py-1.5 text-[13px] font-semibold " + (c === k ? "dc-pill-active" : "dc-pill")}>{l}</Link>
@@ -95,7 +129,7 @@ export default async function CourierAuditPage({ searchParams }: { searchParams:
             <section className="dc-card overflow-x-auto">
               <table className="w-full text-[13px] min-w-[640px]">
                 <thead><tr className="dc-muted text-[12px]">
-                  <th className="text-left font-medium px-4 py-2.5">দিন (ডেলিভারি)</th>
+                  <th className="text-left font-medium px-4 py-2.5">{monthly ? "মাস (ডেলিভারি)" : "দিন (ডেলিভারি)"}</th>
                   <th className="text-right font-medium px-3">ডেলিভারড</th>
                   <th className="text-right font-medium px-3">অর্ডারের টাকা</th>
                   <th className="text-right font-medium px-3">চার্জ</th>
@@ -103,9 +137,9 @@ export default async function CourierAuditPage({ searchParams }: { searchParams:
                   <th className="text-right font-medium px-4">বাকি</th>
                 </tr></thead>
                 <tbody>
-                  {data.days.map((d) => (
+                  {(monthly ? byMonth(data.days) : data.days).map((d) => (
                     <tr key={d.d} className="border-t" style={{ borderColor: "var(--a-border)" }}>
-                      <td className="px-4 py-2.5 font-semibold">{dayLabel(d.d)}</td>
+                      <td className="px-4 py-2.5 font-semibold">{monthly ? monthLabel(d.d) : dayLabel(d.d)}</td>
                       <td className="px-3 text-right tabular-nums">{d.delivered ? bn(d.delivered) : "—"}</td>
                       <td className="px-3 text-right tabular-nums">{d.amount ? tk(d.amount) : "—"}</td>
                       <td className="px-3 text-right tabular-nums dc-muted">{d.fees ? tk(d.fees) : "—"}</td>
@@ -209,6 +243,18 @@ export default async function CourierAuditPage({ searchParams }: { searchParams:
     </div>
   );
 }
+
+/** Days → months (for ranges longer than 3 months), newest first. */
+function byMonth(days: DayRow[]): DayRow[] {
+  const m = new Map<string, DayRow>();
+  for (const x of days) {
+    const k = x.d.slice(0, 7);
+    const r = m.get(k) ?? m.set(k, { d: k, delivered: 0, amount: 0, paidCount: 0, payout: 0, fees: 0, unpaidCount: 0, unpaidAmount: 0 }).get(k)!;
+    r.delivered += x.delivered; r.amount += x.amount; r.paidCount += x.paidCount; r.payout += x.payout; r.fees += x.fees; r.unpaidCount += x.unpaidCount; r.unpaidAmount += x.unpaidAmount;
+  }
+  return Array.from(m.values()).sort((a, b) => b.d.localeCompare(a.d));
+}
+const monthLabel = (k: string) => `${MON[Number(k.slice(5, 7)) - 1]} ${bn(k.slice(0, 4))}`;
 
 function Kpi({ label, value, sub, tone, href }: { label: string; value: string; sub?: string; tone?: "green" | "amber" | "red"; href?: string }) {
   const body = (
