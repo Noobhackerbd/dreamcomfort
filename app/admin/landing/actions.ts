@@ -8,13 +8,20 @@ import { revalidatePath } from "next/cache";
 export async function saveLanding(config: LandingConfig) {
   await requireAdmin();
   try {
-    await saveSetting("landing", config);
+    await saveSetting("landing", { ...config, whyImage: safeImage(config.whyImage) });
   } catch (e: any) {
     return { ok: false, error: e?.message ?? "সেভ ব্যর্থ হয়েছে।" };
   }
   revalidatePath("/", "layout"); // purge every cached store page
   revalidatePath("/admin/landing");
   return { ok: true };
+}
+
+/** Only an uploaded image (Supabase Storage — the only remote host next/image allows) or a
+ *  site path ("/dc-why.jpg"). Anything else is dropped, so a bad link can't break the page. */
+function safeImage(raw: unknown): string {
+  const s = String(raw ?? "").trim().slice(0, 600);
+  return /^https:\/\/[a-z0-9-]+\.supabase\.co\/[^\s"'<>]+$/i.test(s) || /^\/[A-Za-z0-9._\-\/]+$/.test(s) ? s : "";
 }
 
 function slugifyKey(input: string): string {
@@ -39,6 +46,7 @@ export async function saveLandingVariants(
     reviews?: { name?: string; text?: string; stars?: number | string; image?: string }[];
     reviewTitle?: string;
     reviewStat?: string;
+    whyImage?: string;
   }[]
 ) {
   await requireAdmin();
@@ -70,6 +78,7 @@ export async function saveLandingVariants(
           .filter((r) => r.text),
         reviewTitle: (v.reviewTitle || "").trim(),
         reviewStat: (v.reviewStat || "").trim(),
+        whyImage: safeImage(v.whyImage),
       };
     })
     .filter((v) => v.key && !seen.has(v.key) && seen.add(v.key));

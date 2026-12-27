@@ -4,9 +4,11 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { getSupabaseBrowserClient } from "@/lib/supabase/ssr-browser";
 import { saveLanding } from "./actions";
+import { ProductOrderPicker } from "./ProductOrderPicker";
+import { PremiumImagePicker } from "./PremiumImagePicker";
 import type { LandingConfig } from "@/lib/landing";
 
-interface ProductOpt { slug: string; name: string; price?: number; image?: string | null }
+interface ProductOpt { slug: string; name: string; price?: number; image?: string | null; images?: string[] }
 
 const cls = "dc-input py-2";
 
@@ -22,9 +24,11 @@ async function uploadImage(file: File): Promise<string | null> {
 export function LandingEditor({
   initial,
   products,
+  defaultWhy = "/dc-why.jpg",
 }: {
   initial: LandingConfig;
   products: ProductOpt[];
+  defaultWhy?: string;
 }) {
   const router = useRouter();
   const [c, setC] = useState<LandingConfig>(initial);
@@ -32,27 +36,14 @@ export function LandingEditor({
   const [saved, setSaved] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [dragIdx, setDragIdx] = useState<number | null>(null);
 
   const slugs = c.productSlugs ?? [];
   const bySlug = new Map(products.map((p) => [p.slug, p]));
-  const selected = slugs.map((s) => bySlug.get(s)).filter(Boolean) as ProductOpt[];
-  const available = products.filter((p) => !slugs.includes(p.slug));
 
   function setSlugs(next: string[]) {
     setC((prev) => ({ ...prev, productSlugs: next, productSlug: next[0] ?? "" }));
     setSaved(false);
   }
-  function addProduct(slug: string) { setSlugs([...slugs, slug]); }
-  function removeProduct(slug: string) { setSlugs(slugs.filter((s) => s !== slug)); }
-  function move(from: number, to: number) {
-    if (to < 0 || to >= slugs.length || from === to) return;
-    const next = slugs.slice();
-    const [m] = next.splice(from, 1);
-    next.splice(to, 0, m);
-    setSlugs(next);
-  }
-
   function set<K extends keyof LandingConfig>(key: K, value: LandingConfig[K]) {
     setC((prev) => ({ ...prev, [key]: value }));
     setSaved(false);
@@ -74,7 +65,6 @@ export function LandingEditor({
     }
   }
 
-  const iconBtn = "h-7 w-7 rounded-lg border text-sm disabled:opacity-30 flex items-center justify-center";
 
   return (
     <div className="space-y-5 max-w-3xl">
@@ -82,68 +72,10 @@ export function LandingEditor({
       <section className="dc-card p-5 space-y-3">
         <h2 className="font-bold text-[15px]">Main products &amp; logo</h2>
         <div>
-          <label className="block text-sm font-medium dc-muted mb-1">Landing page products (drag to order)</label>
-          <p className="text-xs dc-muted mb-2">১ নম্বর পণ্যটা পেজে সবার উপরে থাকে এবং শুরুতেই সিলেক্ট করা থাকে। "উপরে রাখুন" চাপুন, অথবা টেনে / ▲▼ দিয়ে ক্রম বদলান। কোনো পণ্য না বাছলে সব চালু পণ্য দেখাবে।</p>
-
-          {selected.length === 0 ? (
-            <p className="rounded-lg p-3 text-sm dc-muted" style={{ border: "1px dashed var(--a-border)" }}>No products selected — add from below.</p>
-          ) : (
-            <div className="rounded-lg divide-y" style={{ border: "1px solid var(--a-border)" }}>
-              {selected.map((p, idx) => (
-                <div
-                  key={p.slug}
-                  draggable
-                  onDragStart={() => setDragIdx(idx)}
-                  onDragOver={(e) => e.preventDefault()}
-                  onDrop={() => { if (dragIdx !== null) move(dragIdx, idx); setDragIdx(null); }}
-                  onDragEnd={() => setDragIdx(null)}
-                  className={"flex items-center gap-2 px-2 py-2 " + (dragIdx === idx ? "opacity-50" : "")}
-                >
-                  <span className="cursor-grab select-none px-1" style={{ color: "var(--a-faint)" }} title="Drag">⠿</span>
-                  <span className="w-5 text-center text-xs dc-muted">{idx + 1}</span>
-                  {p.image ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={p.image} alt="" className="h-9 w-9 rounded object-cover" />
-                  ) : (
-                    <span className="h-9 w-9 rounded" style={{ background: "var(--a-surface-2)" }} />
-                  )}
-                  <span className="flex-1 min-w-0 truncate text-sm">{p.name}</span>
-                  {idx === 0 ? (
-                    <span className="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ background: "var(--a-success-soft, #e7f6ec)", color: "var(--a-success, #16a34a)" }}>★ উপরে আছে</span>
-                  ) : (
-                    <button type="button" onClick={() => move(idx, 0)} className="shrink-0 rounded-lg border px-2 py-1 text-[11px] font-semibold" style={{ borderColor: "var(--a-border)" }} title="এই পণ্যটা সবার উপরে রাখুন">★ উপরে রাখুন</button>
-                  )}
-                  <div className="flex items-center gap-1">
-                    <button type="button" onClick={() => move(idx, idx - 1)} disabled={idx === 0} className={iconBtn} style={{ borderColor: "var(--a-border)" }}>▲</button>
-                    <button type="button" onClick={() => move(idx, idx + 1)} disabled={idx === selected.length - 1} className={iconBtn} style={{ borderColor: "var(--a-border)" }}>▼</button>
-                    <button type="button" onClick={() => removeProduct(p.slug)} className={iconBtn} style={{ borderColor: "#f0c9c9", color: "#dc2626" }} title="Remove">×</button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {available.length > 0 && (
-            <div className="mt-3">
-              <label className="block text-xs font-medium dc-muted mb-1">Add a product</label>
-              <div className="max-h-40 overflow-y-auto rounded-lg divide-y" style={{ border: "1px solid var(--a-border)" }}>
-                {available.map((p) => (
-                  <button type="button" key={p.slug} onClick={() => addProduct(p.slug)} className="w-full flex items-center gap-2 px-2 py-2 text-left text-sm hover:bg-[var(--a-surface-2)]">
-                    {p.image ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={p.image} alt="" className="h-8 w-8 rounded object-cover" />
-                    ) : (
-                      <span className="h-8 w-8 rounded" style={{ background: "var(--a-surface-2)" }} />
-                    )}
-                    <span className="flex-1 min-w-0 truncate">{p.name}</span>
-                    <span className="text-lg leading-none" style={{ color: "var(--a-violet)" }}>＋</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
+          <p className="text-xs dc-muted mb-2">কোনো পণ্য না বাছলে সব চালু পণ্য দেখাবে।</p>
+          <ProductOrderPicker value={slugs} onChange={setSlugs} products={products} />
           {products.length === 0 && <p className="mt-2 text-sm dc-muted">No products — <a href="/admin/products" className="underline" style={{ color: "var(--a-brand)" }}>add a product</a> first.</p>}
-          {selected.length > 0 && <p className="text-xs dc-muted mt-2">{selected.length} product(s) selected.</p>}
+          
         </div>
         <div>
           <label className="block text-sm font-medium dc-muted mb-1">Logo</label>
@@ -161,6 +93,17 @@ export function LandingEditor({
             </label>
             {c.logoUrl && <button onClick={() => set("logoUrl", "")} className="text-sm" style={{ color: "#dc2626" }}>Remove</button>}
           </div>
+        </div>
+        <div>
+          <label className="block text-sm font-medium dc-muted mb-1">“PREMIUM QUALITY” ট্যাগের ছবি (মেইন ল্যান্ডিং)</label>
+          <PremiumImagePicker
+            value={c.whyImage || ""}
+            onChange={(url) => set("whyImage", url)}
+            fallback={defaultWhy}
+            fallbackLabel="এখনকার ছবি"
+            suggestions={slugs.flatMap((sl) => bySlug.get(sl)?.images ?? [])}
+          />
+          <p className="mt-1 text-[11px] dc-muted">অন্য ল্যান্ডিং পেজে আলাদা ছবি না দিলে এটাই দেখাবে।</p>
         </div>
       </section>
 

@@ -3,11 +3,12 @@
 // app/admin/landing/LandingVariants.tsx — manage extra landing pages (variants).
 // Same design as the homepage; each variant only changes which products are shown.
 import { useState } from "react";
-import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { saveLandingVariants } from "./actions";
+import { ProductOrderPicker } from "./ProductOrderPicker";
+import { PremiumImagePicker } from "./PremiumImagePicker";
 
-interface ProductOpt { slug: string; name: string; price?: number; image?: string | null }
+interface ProductOpt { slug: string; name: string; price?: number; image?: string | null; images?: string[] }
 interface Variant {
   key: string;
   name: string;
@@ -20,6 +21,8 @@ interface Variant {
   reviews: { name: string; text: string; stars: number; image?: string }[];
   reviewTitle: string;
   reviewStat: string;
+  /** "PREMIUM QUALITY" photo for this page ("" = the main landing's). */
+  whyImage: string;
 }
 
 const REVIEW_MODES: { id: Variant["reviewMode"]; label: string; hint: string }[] = [
@@ -36,7 +39,7 @@ const THEMES: { id: "pillow" | "bee"; label: string; hint: string; swatch: strin
 const slugifyKey = (s: string) =>
   s.toLowerCase().trim().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
 
-export function LandingVariants({ initial, products }: { initial: Variant[]; products: ProductOpt[] }) {
+export function LandingVariants({ initial, products, mainWhyImage = "", defaultWhy = "/dc-why.jpg" }: { initial: Variant[]; products: ProductOpt[]; mainWhyImage?: string; defaultWhy?: string }) {
   const router = useRouter();
   const [list, setList] = useState<Variant[]>(
     (initial ?? []).map((v) => ({
@@ -48,8 +51,10 @@ export function LandingVariants({ initial, products }: { initial: Variant[]; pro
       reviews: Array.isArray(v.reviews) ? v.reviews : [],
       reviewTitle: v.reviewTitle ?? "",
       reviewStat: v.reviewStat ?? "",
+      whyImage: v.whyImage ?? "",
     }))
   );
+  const firstImages = (v: Variant) => products.find((x) => x.slug === v.productSlugs[0])?.images ?? [];
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
@@ -64,7 +69,7 @@ export function LandingVariants({ initial, products }: { initial: Variant[]; pro
 
   function addVariant() {
     const key = nextKey();
-    setList((l) => [...l, { key, name: `Landing ${key.replace("landing", "")}`, productSlugs: [], theme: "pillow", shippingInside: null, shippingOutside: null, reviewMode: "inherit", reviews: [], reviewTitle: "", reviewStat: "" }]);
+    setList((l) => [...l, { key, name: `Landing ${key.replace("landing", "")}`, productSlugs: [], theme: "pillow", shippingInside: null, shippingOutside: null, reviewMode: "inherit", reviews: [], reviewTitle: "", reviewStat: "", whyImage: "" }]);
   }
   function update(i: number, patch: Partial<Variant>) {
     setList((l) => l.map((v, idx) => (idx === i ? { ...v, ...patch } : v)));
@@ -80,29 +85,6 @@ export function LandingVariants({ initial, products }: { initial: Variant[]; pro
   }
   function delReview(i: number, ri: number) {
     setList((l) => l.map((v, idx) => (idx === i ? { ...v, reviews: v.reviews.filter((_, k) => k !== ri) } : v)));
-  }
-
-  function toggleProduct(i: number, slug: string) {
-    setList((l) =>
-      l.map((v, idx) =>
-        idx === i
-          ? { ...v, productSlugs: v.productSlugs.includes(slug) ? v.productSlugs.filter((s) => s !== slug) : [...v.productSlugs, slug] }
-          : v
-      )
-    );
-  }
-
-  /** Reorder this landing's products: the first one is shown on top and pre-selected. */
-  function moveProduct(i: number, from: number, to: number) {
-    setList((l) =>
-      l.map((v, idx) => {
-        if (idx !== i || to < 0 || to >= v.productSlugs.length || from === to) return v;
-        const next = v.productSlugs.slice();
-        const [m] = next.splice(from, 1);
-        next.splice(to, 0, m);
-        return { ...v, productSlugs: next };
-      })
-    );
   }
 
   async function save() {
@@ -268,62 +250,20 @@ export function LandingVariants({ initial, products }: { initial: Variant[]; pro
               </div>
             )}
 
-            {v.productSlugs.length > 0 && (
-              <div className="mb-3">
-                <label className="block text-xs font-medium dc-muted mb-1">পেজে পণ্যের ক্রম ({v.productSlugs.length})</label>
-                <p className="text-[11px] dc-muted mb-2">১ নম্বর পণ্যটা সবার উপরে থাকে এবং শুরুতেই সিলেক্ট করা থাকে।</p>
-                <div className="rounded-lg divide-y" style={{ border: "1px solid var(--a-border)" }}>
-                  {v.productSlugs.map((slug, pi) => {
-                    const p = products.find((x) => x.slug === slug);
-                    return (
-                      <div key={slug} className="flex items-center gap-2 px-2 py-1.5">
-                        <span className="w-5 text-center text-xs dc-muted">{pi + 1}</span>
-                        <span className="h-8 w-8 rounded-lg overflow-hidden shrink-0 flex items-center justify-center" style={{ background: "var(--a-surface-2)" }}>
-                          {p?.image ? <Image src={p.image} alt="" width={32} height={32} className="h-full w-full object-cover" /> : <span className="text-[9px] dc-muted">—</span>}
-                        </span>
-                        <span className="flex-1 min-w-0 truncate text-xs">{p?.name ?? slug}</span>
-                        {pi === 0 ? (
-                          <span className="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ background: "#e7f6ec", color: "#16a34a" }}>★ উপরে আছে</span>
-                        ) : (
-                          <button type="button" onClick={() => moveProduct(i, pi, 0)} className="shrink-0 rounded-lg border px-2 py-1 text-[11px] font-semibold" style={{ borderColor: "var(--a-border)" }}>★ উপরে রাখুন</button>
-                        )}
-                        <button type="button" onClick={() => moveProduct(i, pi, pi - 1)} disabled={pi === 0} className="h-7 w-7 rounded-lg border text-sm disabled:opacity-30" style={{ borderColor: "var(--a-border)" }}>▲</button>
-                        <button type="button" onClick={() => moveProduct(i, pi, pi + 1)} disabled={pi === v.productSlugs.length - 1} className="h-7 w-7 rounded-lg border text-sm disabled:opacity-30" style={{ borderColor: "var(--a-border)" }}>▼</button>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-            <label className="block text-xs font-medium dc-muted mb-2">Select products ({v.productSlugs.length})</label>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-              {products.map((p) => {
-                const on = v.productSlugs.includes(p.slug);
-                return (
-                  <button
-                    key={p.slug}
-                    type="button"
-                    onClick={() => toggleProduct(i, p.slug)}
-                    className="flex items-center gap-2 rounded-xl border p-2 text-left transition"
-                    style={on
-                      ? { borderColor: "var(--a-violet)", background: "var(--a-violet-soft)", boxShadow: "0 0 0 2px var(--a-violet-soft)" }
-                      : { borderColor: "var(--a-border)" }}
-                  >
-                    <span className="h-9 w-9 rounded-lg overflow-hidden shrink-0 flex items-center justify-center" style={{ background: "var(--a-surface-2)" }}>
-                      {p.image ? (
-                        <Image src={p.image} alt="" width={36} height={36} className="h-full w-full object-cover" />
-                      ) : (
-                        <span className="text-[9px] dc-muted">—</span>
-                      )}
-                    </span>
-                    <span className="flex-1 min-w-0">
-                      <span className="block text-xs font-medium leading-tight line-clamp-2">{p.name}</span>
-                    </span>
-                    <span className="shrink-0 h-4 w-4 rounded-full border flex items-center justify-center text-[10px]" style={on ? { background: "var(--a-violet)", color: "#fff", borderColor: "var(--a-violet)" } : { borderColor: "var(--a-border)" }}>{on ? "✓" : ""}</span>
-                  </button>
-                );
-              })}
+            {/* Products and their order */}
+            <div className="mb-4 rounded-xl p-3" style={{ border: "1px solid var(--a-border)", background: "var(--a-surface-2)" }}>
+              <ProductOrderPicker value={v.productSlugs} onChange={(next) => update(i, { productSlugs: next })} products={products} />
             </div>
+
+            {/* The PREMIUM QUALITY photo */}
+            <label className="block text-xs font-semibold mb-1.5">“PREMIUM QUALITY” ট্যাগের ছবি</label>
+            <PremiumImagePicker
+              value={v.whyImage}
+              onChange={(url) => update(i, { whyImage: url })}
+              fallback={mainWhyImage || (v.theme === "bee" ? (firstImages(v)[1] || firstImages(v)[0] || "") : defaultWhy)}
+              fallbackLabel={mainWhyImage ? "মেইন পেজের ছবি" : "এখনকার ছবি"}
+              suggestions={v.productSlugs.flatMap((sl) => products.find((x) => x.slug === sl)?.images ?? [])}
+            />
           </div>
         ))}
       </div>

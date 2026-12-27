@@ -287,7 +287,7 @@ export async function LandingScreen({
         <Reveal delay={120}>
           <section className="mt-6 grid items-center gap-6 rounded-[1.75rem] bg-gradient-to-br from-accent-light/40 to-cream p-4 shadow-sm ring-1 ring-black/5 sm:p-6 md:grid-cols-2">
             <div className="relative">
-              <Image src="/dc-why.jpg" alt="ড্রিম কমফোর্ট প্রেগনেন্সি পিলো সেট" width={1024} height={1024} sizes="(max-width: 768px) 100vw, 50vw" className="w-full rounded-[1.4rem] object-cover shadow-md" />
+              <Image src={landing.whyImage || "/dc-why.jpg"} alt="ড্রিম কমফোর্ট প্রেগনেন্সি পিলো সেট" width={1024} height={1024} sizes="(max-width: 768px) 100vw, 50vw" className="w-full rounded-[1.4rem] object-cover shadow-md" />
               <div className="absolute right-3 top-3 grid h-16 w-16 place-items-center rounded-full bg-accent text-center text-white shadow-lg ring-2 ring-white/70 sm:h-20 sm:w-20">
                 <div>
                   <svg viewBox="0 0 24 24" className="mx-auto h-4 w-4 fill-white sm:h-5 sm:w-5" aria-hidden><path d="M3 7l4 3 5-6 5 6 4-3-1.8 10.5a1 1 0 0 1-1 .8H5.8a1 1 0 0 1-1-.8L3 7z" /></svg>

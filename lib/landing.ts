@@ -36,6 +36,8 @@ export interface LandingConfig {
   /** Headline + stat for the reviews panel ("" = the site-wide default). */
   reviewTitle?: string;
   reviewStat?: string;
+  /** The photo with the "PREMIUM QUALITY" tag ("কেন ড্রিম কমফোর্ট…" section). "" = the built-in photo. */
+  whyImage?: string;
 }
 
 export const DEFAULT_LANDING: LandingConfig = {
@@ -61,6 +63,7 @@ export const DEFAULT_LANDING: LandingConfig = {
   ],
   reviewTitle: "",
   reviewStat: "",
+  whyImage: "",
   ctaText: "অর্ডার কনফার্ম করুন",
   urgencyText: "🔥 সীমিত স্টক — আজই অর্ডার করুন!",
   statText: "৫০০০+ সন্তুষ্ট মা",
@@ -110,6 +113,8 @@ export interface LandingVariant {
   /** Headline + stat on the reviews panel. Empty = the site-wide default. */
   reviewTitle: string;
   reviewStat: string;
+  /** The "PREMIUM QUALITY" photo for this page. "" = the main landing's photo. */
+  whyImage: string;
 }
 
 /** "" / null / rubbish → null (no override); anything numeric → a whole, non-negative taka amount. */
@@ -139,6 +144,7 @@ export async function getLandingVariants(): Promise<LandingVariant[]> {
           reviews: Array.isArray(v.reviews) ? (v.reviews as LandingReview[]) : [],
           reviewTitle: typeof v.reviewTitle === "string" ? v.reviewTitle : "",
           reviewStat: typeof v.reviewStat === "string" ? v.reviewStat : "",
+          whyImage: typeof v.whyImage === "string" ? v.whyImage : "",
         }));
     }
   } catch {
@@ -169,6 +175,7 @@ function variantOverlay(v: LandingVariant, base: LandingConfig): Partial<Landing
     reviews: v.reviewMode === "none" ? [] : v.reviewMode === "custom" ? v.reviews : base.reviews,
     reviewTitle: v.reviewTitle || base.reviewTitle || "",
     reviewStat: v.reviewStat || base.reviewStat || "",
+    whyImage: v.whyImage || base.whyImage || "",
   };
 }
 

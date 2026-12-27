@@ -513,9 +513,9 @@ export async function BeeLandingScreen({
               <HoneyCta className="mt-6"><CartIcon /> এখনই অর্ডার করুন <span aria-hidden>→</span></HoneyCta>
             </div>
             <div className="relative order-1 md:order-2">
-              {hero.images?.[1] || heroImg ? (
+              {landing.whyImage || hero.images?.[1] || heroImg ? (
                 <Image
-                  src={(hero.images?.[1] ?? heroImg) as string}
+                  src={(landing.whyImage || hero.images?.[1] || heroImg) as string}
                   alt={heroName}
                   width={900}
                   height={900}
