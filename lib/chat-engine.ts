@@ -10,7 +10,8 @@ import {
   type ChatTurn, type ChatImage, type ChatbotSettings, type ProductCard,
 } from "@/lib/chatbot";
 import { withPhotos, splitPhotos } from "@/lib/chat-media";
-import { parseConfirmDetails, createChatOrder, orderWhileAiPaused, addToChatOrder, agreedPriceFor, bdMobile, DISCOUNT_NOTE_PREFIX } from "@/lib/chat-orders";
+import { transcribeAudio, type AudioData } from "@/lib/chat-voice";
+import { parseConfirmDetails, createChatOrder, orderWhileAiPaused, addToChatOrder, agreedPriceFor, bdMobile, phonesIn, DISCOUNT_NOTE_PREFIX } from "@/lib/chat-orders";
 
 export interface SendResult { ok: boolean; mid?: string; error?: string; code?: number }
 
@@ -101,6 +102,23 @@ export function sentBefore(texts: string[], saved: string): boolean {
   return key.length >= 10 && texts.some((t) => core(t).includes(key));
 }
 
+/** Put the customer's own number into the AI's [[CONFIRM]] JSON when the AI's copy isn't one
+ *  of the numbers the customer typed (newest wins). Pure — unit-tested. */
+export function withCustomerPhone(json: string | null, customerTexts: string[]): string | null {
+  if (!json) return json;
+  const typed = customerTexts.flatMap((t) => phonesIn(t));
+  if (!typed.length) return json;
+  try {
+    const j = JSON.parse(json);
+    const ai = bdMobile(String(j?.phone || ""));
+    if (ai && typed.includes(ai)) return json;
+    j.phone = typed[typed.length - 1];
+    return JSON.stringify(j);
+  } catch {
+    return json;
+  }
+}
+
 /** "Order details incomplete" → ask for just what's missing (from the AI's [[CONFIRM]] JSON). */
 export function missingDetailsAsk(json: string | null): string {
   let j: any = {};
@@ -123,6 +141,7 @@ export interface IncomingMessage {
   loadPhotos: () => Promise<ChatImage[]>; // the photos as data, for the AI
   isPlainText: boolean;      // text or button (not a sticker / file / voice)
   isSticker?: boolean;       // a sticker or the 👍 (like) button
+  loadAudio?: () => Promise<AudioData | null>; // a voice message
   fromAd?: boolean;          // came from a click-to-WhatsApp / click-to-Messenger ad
 }
 
@@ -142,7 +161,7 @@ async function reactToLike(s: ChatbotSettings, ch: ChatChannel, conv: any, to: s
     .eq("conversation_id", conv.id).eq("direction", "out")
     .order("created_at", { ascending: false }).limit(40);
   const all = ((data ?? []) as { sender: string; text: string }[]).map((r) => String(r.text || ""));
-  const said = all.filter((t) => !/^(🧾|⚠️ অর্ডার|🙋|💸)/.test(t));
+  const said = all.filter((t) => !/^(🧾|⚠️|🙋|💸|🤖)/.test(t));
   const gender = conv.gender === "F" || conv.gender === "M" ? conv.gender : "U";
   const say = (t: string) => messengerText(personalize(t, gender));
   if (said[0] && (sentBefore([said[0]], LIKE_NUDGE) || core(said[0]) === core(LIKE_THANKS))) return;
@@ -177,15 +196,44 @@ async function reactToLike(s: ChatbotSettings, ch: ChatChannel, conv: any, to: s
 }
 const useConfirmReplyText = (s: ChatbotSettings) => !!s.confirmReply?.text?.trim();
 
+/**
+ * A chat where the AI is paused gets it back when nobody from the shop has written there for
+ * `aiResumeHours` (the person who took over is done, or never answered the hand-over).
+ * Chats paused for a negative comment stay with you. Leaves a 🤖 note in the inbox.
+ */
+async function resumeAiIfIdle(s: ChatbotSettings, conv: any): Promise<boolean> {
+  const hours = Number(s.aiResumeHours ?? 3);
+  if (!(hours > 0)) return false;
+  const db = getServerSupabase();
+  const { data } = await db.from("chat_messages").select("sender, text, created_at")
+    .eq("conversation_id", conv.id).eq("direction", "out")
+    .order("created_at", { ascending: false }).limit(40);
+  const outs = (data ?? []) as { sender: string; text: string; created_at: string }[];
+  const week = Date.now() - 7 * 86400000;
+  if (outs.some((m) => /^🙋 নেগেটিভ/.test(m.text || "") && Date.parse(m.created_at) > week)) return false;
+  const person = outs.find((m) => m.sender === "admin" && !/^(🧾|⚠️|🙋|💸|🤖)/.test(m.text || ""));
+  const handOver = outs.find((m) => /^🙋/.test(m.text || ""));
+  // No trace of who paused it (turned off in the inbox): count from their previous message.
+  const since = person?.created_at ?? handOver?.created_at ?? conv.last_customer_at ?? null;
+  if (since && Date.now() - Date.parse(since) < hours * 3600000) return false;
+  await db.from("chat_conversations").update({ ai_enabled: true }).eq("id", conv.id);
+  await db.from("chat_messages").insert({
+    conversation_id: conv.id, direction: "out", sender: "admin", mid: null,
+    text: `🤖 AI আবার চালু হলো — ${hours} ঘণ্টার বেশি দোকান থেকে কেউ উত্তর দেয়নি। (কাস্টমারকে পাঠানো হয়নি)`,
+  });
+  return true;
+}
+
 /** Store a customer's message and, if the AI is on for this chat, answer it. */
 export async function handleCustomerMessage(s: ChatbotSettings, ch: ChatChannel, m: IncomingMessage) {
   const db = getServerSupabase();
-  const { conv, to, text, baseText, mid, photoUrls, loadPhotos, isPlainText, fromAd, isSticker } = m;
+  const { conv, to, text, mid, photoUrls, loadPhotos, fromAd, isSticker, loadAudio } = m;
+  let { baseText, isPlainText } = m;
 
   // Customer message. A duplicate mid means Facebook is retrying — already handled.
-  const { error: insErr } = await db.from("chat_messages").insert({
+  const { data: inserted, error: insErr } = await db.from("chat_messages").insert({
     conversation_id: conv.id, direction: "in", sender: "customer", text, mid,
-  });
+  }).select("id").maybeSingle();
   if (insErr) return;
 
   const now = new Date().toISOString();
@@ -198,6 +246,33 @@ export async function handleCustomerMessage(s: ChatbotSettings, ch: ChatChannel,
   // The customer wrote back: follow-ups start again from the first one. (Separate update —
   // harmless if supabase-migration-chat-followup.sql hasn't been run yet.)
   await db.from("chat_conversations").update({ followup_step: 0 }).eq("id", conv.id);
+
+  // AI paused in this chat (someone replied by hand, or the AI handed it over) and nobody
+  // from the shop has answered for a while → the AI takes the chat again.
+  if (!conv.ai_enabled && s.autoReply && Number(s.aiResumeHours ?? 3) > 0) {
+    if (await resumeAiIfIdle(s, conv).catch(() => false)) conv.ai_enabled = true;
+  }
+
+  // Voice message → text (Gemini), shown in the inbox and answered like a typed message.
+  if (loadAudio && s.voiceReply !== false) {
+    const audio = await loadAudio().catch(() => null);
+    const heard = audio ? await transcribeAudio(audio) : ({ ok: false, error: "could not download the voice message" } as const);
+    if (heard.ok) {
+      baseText = heard.text;
+      isPlainText = true;
+      if (inserted?.id) await db.from("chat_messages").update({ text: `🎤 ভয়েস মেসেজ: ${heard.text}` }).eq("id", (inserted as any).id);
+      await db.from("chat_conversations").update({ last_message: `🎤 ${heard.text}`.slice(0, 200) }).eq("id", conv.id);
+    } else {
+      console.error(`[${ch.name}] voice message not understood:`, heard.error);
+      if (s.autoReply && conv.ai_enabled) {
+        const g = conv.gender === "F" || conv.gender === "M" ? conv.gender : "U";
+        const ask = messengerText(personalize("ম্যাম, ভয়েস মেসেজটা ঠিকমতো শুনতে পারিনি 🙏 একটু লিখে জানাবেন?", g));
+        const r = await ch.sendText(to, ask);
+        if (r.ok) await db.from("chat_messages").insert({ conversation_id: conv.id, direction: "out", sender: "ai", text: ask, mid: r.mid ?? null });
+      }
+      return;
+    }
+  }
 
   // 👍, a sticker or only emoji ("❤️", "😍") → answered without the AI (see reactToLike).
   if (s.autoReply && conv.ai_enabled && !photoUrls.length && (isSticker || (isPlainText && isEmojiOnly(baseText)))) {
@@ -226,7 +301,7 @@ export async function handleCustomerMessage(s: ChatbotSettings, ch: ChatChannel,
     .order("created_at", { ascending: false })
     .limit(12);
   // Notes left for you in the inbox (order created / failed) are not part of the chat.
-  const history: ChatTurn[] = (rows ?? []).reverse().filter((r: any) => !/^(🧾|⚠️ অর্ডার|🙋|💸)/.test(r.text || "")).map((r: any) => ({
+  const history: ChatTurn[] = (rows ?? []).reverse().filter((r: any) => !/^(🧾|⚠️|🙋|💸|🤖)/.test(r.text || "")).map((r: any) => ({
     role: r.direction === "in" ? "customer" : "shop",
     text: splitPhotos(r.text).text,
   }));
@@ -269,7 +344,13 @@ export async function handleCustomerMessage(s: ChatbotSettings, ch: ChatChannel,
   }
   if (!ai.ok || !ai.reply) {
     console.error(`[${ch.name}] AI reply failed:`, ai.error);
-    return; // leave it unanswered in the inbox for you, rather than send something wrong
+    // Leave it unanswered for you rather than send something wrong — but say so in the inbox,
+    // so a silent chat is never a mystery.
+    await db.from("chat_messages").insert({
+      conversation_id: conv.id, direction: "out", sender: "admin", mid: null,
+      text: `⚠️ AI উত্তর দিতে পারেনি (${String(ai.error || "AI error").slice(0, 120)}) — আপনি উত্তর দিন। (কাস্টমারকে পাঠানো হয়নি)`,
+    });
+    return;
   }
 
   const usage = {
@@ -325,7 +406,9 @@ export async function handleCustomerMessage(s: ChatbotSettings, ch: ChatChannel,
 
   // [[CONFIRM {…}]] → make the order FIRST; the thank-you goes only when it is really saved.
   if (cf.confirm) {
-    const d = parseConfirmDetails(cf.json);
+    // The mobile number is taken from what the customer actually typed (Bangla digits
+    // "০১৭…", "+880", spaces) — the AI sometimes copies Bangla digits wrong.
+    const d = parseConfirmDetails(withCustomerPhone(cf.json, history.filter((t) => t.role === "customer").map((t) => t.text)));
     if (!d) { await sendSaved(say(missingDetailsAsk(cf.json))); return; }
     if (s.confirmReply.createOrder === false) { await sendSaved(say(s.confirmReply.text)); return; }
     const res = await createChatOrder(s, d, conv.name, (await agreedPriceFor(conv.id)) || undefined);

@@ -9,13 +9,13 @@ import { NextResponse, type NextRequest } from "next/server";
 import { getServerSupabase } from "@/lib/supabase/server";
 import { getChatbotSettings, fbApp, type ChatImage, type ChatbotSettings } from "@/lib/chatbot";
 import { verifySignature } from "@/lib/messenger";
-import { waSendText, waSendImages, waSendCards, waTyping, waFetchPhoto } from "@/lib/whatsapp";
+import { waSendText, waSendImages, waSendCards, waTyping, waFetchPhoto, waFetchAudio } from "@/lib/whatsapp";
 import { PHOTO_LABEL, withPhotos } from "@/lib/chat-media";
 import { getOrCreateConversation, handleCustomerMessage, type ChatChannel } from "@/lib/chat-engine";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
-export const maxDuration = 30;
+export const maxDuration = 60; // voice messages (transcription) + the AI reply can take a while
 
 export async function GET(req: NextRequest) {
   const sp = req.nextUrl.searchParams;
@@ -99,6 +99,9 @@ async function handleWaMessage(s: ChatbotSettings, m: any, profileName: string |
     photoUrls: photo ? (photoUrls.length ? photoUrls : ["(photo)"]) : [],
     isPlainText: !!typed || (type === "image" && !!caption),
     isSticker: type === "sticker",
+    loadAudio: (type === "audio" || type === "voice") && (m?.audio?.id || m?.voice?.id)
+      ? () => waFetchAudio(s, String(m?.audio?.id || m?.voice?.id))
+      : undefined,
     fromAd: !!m?.referral, // click-to-WhatsApp ads attach the ad as "referral"
     loadPhotos: async () => (photo ? [{ mediaType: photo.mediaType, data: photo.data } as ChatImage] : []),
   });

@@ -187,7 +187,7 @@ export async function agreedPriceFor(convId: string): Promise<number> {
 export function phonesIn(text: string): string[] {
   const t = bnDigits(String(text || ""));
   const out = new Set<string>();
-  for (const m of t.matchAll(/(?:\+?88[\s-]?)?0?1[\s-]?[3-9](?:[\s-]?\d){8}/g)) {
+  for (const m of t.matchAll(/(?<!\d)(?:\+?88[\s-]?)?0?1[\s-]?[3-9](?:[\s-]?\d){8}(?!\d)/g)) { // not inside a longer number (links, order ids)
     const p = bdMobile(m[0]);
     if (p) out.add(p);
   }
@@ -254,7 +254,7 @@ export async function extractOrderFromChat(s: ChatbotSettings, turns: { role: "c
   }
 }
 
-const NOTE_RE = /^(🧾|⚠️ অর্ডার|🙋|💸)/;
+const NOTE_RE = /^(🧾|⚠️|🙋|💸|🤖)/;
 
 /**
  * The AI is not replying in this chat (paused because a person is answering, or the bot is
@@ -297,6 +297,9 @@ export async function orderWhileAiPaused(s: ChatbotSettings, conv: { id: string;
   const ex = await extractOrderFromChat(s, turns);
   if (!ex.ok) { console.error("[chat] order check failed:", ex.error); return "ai-error"; }
   if (!ex.details) return "incomplete";
+  // The number the customer typed wins over the AI's copy (Bangla digits get mis-copied).
+  const typed = turns.filter((t) => t.role === "customer").flatMap((t) => phonesIn(t.text));
+  if (typed.length && !typed.includes(ex.details.phone)) ex.details.phone = typed[typed.length - 1];
 
   const res = await createChatOrder(s, ex.details, conv.name, ex.agreedTotal || (await agreedPriceFor(conv.id)) || undefined);
   const note = res.ok

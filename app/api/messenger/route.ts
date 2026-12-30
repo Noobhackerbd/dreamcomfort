@@ -8,6 +8,7 @@
 // Facebook retries a POST that doesn't answer 200 within ~20 s. Incoming message ids are
 // unique in the database, so a retry is recognised and never answered twice.
 
+import { fetchAudio } from "@/lib/chat-voice";
 import { NextResponse, type NextRequest } from "next/server";
 import { getServerSupabase } from "@/lib/supabase/server";
 import { getChatbotSettings, fbApp, type ChatImage } from "@/lib/chatbot";
@@ -18,7 +19,7 @@ import { handleCommentChange } from "@/lib/chat-comments";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
-export const maxDuration = 30;
+export const maxDuration = 60; // voice messages (transcription) + the AI reply can take a while
 
 export async function GET(req: NextRequest) {
   const sp = req.nextUrl.searchParams;
@@ -82,10 +83,14 @@ async function handleEvent(ev: any, s: Awaited<ReturnType<typeof getChatbotSetti
     .filter((a) => a?.type === "image" && !a?.payload?.sticker_id && typeof a?.payload?.url === "string")
     .map((a) => a.payload.url as string)
     .slice(0, 3);
+  // A voice message (the AI hears it through lib/chat-voice.ts).
+  const audioUrl: string | null = !msg?.text
+    ? (attachments.find((a) => a?.type === "audio" && typeof a?.payload?.url === "string")?.payload?.url ?? null)
+    : null;
   const baseText: string =
     (msg?.text as string) ||
     (ev.postback?.title as string) ||
-    (photoUrls.length ? PHOTO_LABEL : attachments.length ? "📎 " + (attachments[0]?.payload?.sticker_id ? "স্টিকার" : "ফাইল পাঠিয়েছেন") : "");
+    (photoUrls.length ? PHOTO_LABEL : audioUrl ? "🎤 ভয়েস মেসেজ" : attachments.length ? "📎 " + (attachments[0]?.payload?.sticker_id ? "স্টিকার" : "ফাইল পাঠিয়েছেন") : "");
   if (!baseText) return;
   const text = withPhotos(baseText, photoUrls);
   const mid: string | null = msg?.mid || ev.postback?.mid || null;
@@ -118,6 +123,7 @@ async function handleEvent(ev: any, s: Awaited<ReturnType<typeof getChatbotSetti
   await handleCustomerMessage(s, messengerChannel(s), {
     conv, to: psid, text, baseText, mid, photoUrls, isPlainText,
     isSticker: !msg?.text && attachments.some((a) => a?.payload?.sticker_id), // 👍 / stickers
+    loadAudio: audioUrl ? () => fetchAudio(audioUrl) : undefined,
     fromAd: !!(msg?.referral || ev.referral || ev.postback?.referral), // click-to-Messenger ads
     loadPhotos: async () => (await Promise.all(photoUrls.map(fetchPhoto))).filter(Boolean) as ChatImage[],
   });

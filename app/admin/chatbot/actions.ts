@@ -35,6 +35,8 @@ export async function loadChatbotAdmin() {
       model: s.model || CHATBOT_MODEL_DEFAULT,
       autoReply: s.autoReply,
       pauseAiOnManual: s.pauseAiOnManual,
+      aiResumeHours: Number.isFinite(Number(s.aiResumeHours)) ? Number(s.aiResumeHours) : 3,
+      voiceReply: s.voiceReply !== false,
       orderWhenPaused: s.orderWhenPaused !== false,
       photoMatch: s.photoMatch !== false,
       handoffUnknown: s.handoffUnknown !== false,
@@ -69,6 +71,8 @@ export async function saveTraining(input: {
         .map((p) => ({
           name: clean(p.name, 200), price: clean(p.price, 120), details: clean(p.details, 1200),
           image: /^https:\/\//.test(String(p.image || "")) ? clean(p.image, 600) : "",
+          photos: (Array.isArray((p as any).photos) ? ((p as any).photos as unknown[]) : [])
+            .map((u) => String(u || "").trim()).filter((u) => /^https:\/\//.test(u)).slice(0, 3).map((u) => u.slice(0, 600)),
           url: /^https:\/\//.test(String(p.url || "")) ? clean(p.url, 600) : "",
         }))
         .filter((p) => p.name.trim())
@@ -150,7 +154,7 @@ export async function saveTraining(input: {
  */
 export async function saveConnection(input: {
   pageAccessToken?: string; appSecret?: string; anthropicKey?: string; verifyToken: string;
-  appId?: string; fbConfigId?: string; waEsConfigId?: string; model: string; autoReply: boolean; pauseAiOnManual: boolean; orderWhenPaused?: boolean; photoMatch?: boolean; productCards?: boolean; handoffUnknown?: boolean; maxReplyTokens: number; usdToBdt: number;
+  appId?: string; fbConfigId?: string; waEsConfigId?: string; model: string; autoReply: boolean; pauseAiOnManual: boolean; aiResumeHours?: number; voiceReply?: boolean; orderWhenPaused?: boolean; photoMatch?: boolean; productCards?: boolean; handoffUnknown?: boolean; maxReplyTokens: number; usdToBdt: number;
   clear?: ("pageAccessToken" | "appSecret" | "anthropicKey")[];
 }) {
   await requireAdmin();
@@ -171,6 +175,8 @@ export async function saveConnection(input: {
   next.model = (input.model || CHATBOT_MODEL_DEFAULT).trim();
   next.autoReply = !!input.autoReply;
   next.pauseAiOnManual = !!input.pauseAiOnManual;
+  if (input.aiResumeHours !== undefined) next.aiResumeHours = Math.min(Math.max(Math.round(Number(input.aiResumeHours) || 0), 0), 72);
+  if (input.voiceReply !== undefined) next.voiceReply = !!input.voiceReply;
   if (input.orderWhenPaused !== undefined) next.orderWhenPaused = !!input.orderWhenPaused;
   if (input.photoMatch !== undefined) next.photoMatch = !!input.photoMatch;
   if (input.productCards !== undefined) next.productCards = !!input.productCards;

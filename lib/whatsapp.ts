@@ -116,6 +116,24 @@ export async function waFetchPhoto(s: ChatbotSettings, mediaId: string): Promise
   }
 }
 
+/** A voice message's audio (for the AI to hear it — lib/chat-voice.ts). */
+export async function waFetchAudio(s: ChatbotSettings, mediaId: string): Promise<{ mime: string; data: string } | null> {
+  try {
+    const meta = await call(s, `/${encodeURIComponent(mediaId)}`);
+    const link: string | undefined = meta.j?.url;
+    if (!meta.ok || !link) return null;
+    if (!/(^|\.)(fbsbx\.com|fbcdn\.net|whatsapp\.net)$/.test(new URL(link).hostname)) return null;
+    const r = await fetch(link, { headers: auth(s), cache: "no-store", signal: AbortSignal.timeout(15_000) });
+    if (!r.ok) return null;
+    const buf = Buffer.from(await r.arrayBuffer());
+    if (!buf.length || buf.length > 12 * 1024 * 1024) return null;
+    const mime = (r.headers.get("content-type") || meta.j?.mime_type || "audio/ogg").split(";")[0].trim().toLowerCase();
+    return { mime, data: buf.toString("base64") };
+  } catch {
+    return null;
+  }
+}
+
 /** Is the number reachable with this token? Used by Connect. */
 export async function waCheck(s: ChatbotSettings): Promise<{ ok: boolean; display?: string; name?: string; error?: string }> {
   if (!s.waToken || !s.waPhoneNumberId) return { ok: false, error: "Add the Phone number ID and access token first." };

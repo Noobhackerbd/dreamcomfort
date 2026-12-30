@@ -32,6 +32,7 @@ export interface ChatbotProduct {
   price: string;   // free text so "৳৮৯০ (আগে ৳১০০০)" works
   details: string; // what the bot may say about it
   image?: string;  // product photo — lets the bot recognise a customer's photo
+  photos?: string[]; // more photos of the same product (our ads, website screenshots) — better recognition
   url?: string;    // product page — the "অর্ডার করুন" button under its photo
 }
 
@@ -179,6 +180,8 @@ export interface ChatbotSettings {
   // ---- behaviour ----
   autoReply: boolean;      // master switch: AI answers new messages on its own
   pauseAiOnManual: boolean;// when you reply by hand, turn AI off for that chat
+  aiResumeHours: number;   // a paused chat gets the AI back when no person replied for this long (0 = never)
+  voiceReply: boolean;     // listen to voice messages (Gemini) and answer them
   orderWhenPaused: boolean;// AI off in a chat (you are replying): still add the order when the customer sends their details
   photoMatch: boolean;     // recognise products in customer photos
   handoffUnknown: boolean; // when the AI doesn't know: stay silent, leave the chat for you
@@ -225,6 +228,8 @@ export const DEFAULT_CHATBOT: ChatbotSettings = {
   model: CHATBOT_MODEL_DEFAULT,
   autoReply: true,
   pauseAiOnManual: true,
+  aiResumeHours: 3,
+  voiceReply: true,
   orderWhenPaused: true,
   photoMatch: true,
   handoffUnknown: true,
@@ -606,6 +611,27 @@ export function extractPriceTag(reply: string, s: ChatbotSettings): { text: stri
   return { text, price: price && usePriceReply(s) };
 }
 
+/** The main colour named in a text ("white/light background", "Sweet pink", "আকাশি"), or null. Pure. */
+export function colourFamily(text: string): string | null {
+  const t = String(text || "").toLowerCase();
+  const fams: [string, RegExp][] = [
+    ["pink", /pink|coral|rose|গোলাপি|পিংক|কোরাল/],
+    ["blue", /blue|sky|নীল|আকাশি/],
+    ["green", /green|সবুজ/],
+    ["beige", /beige|cream|brown|grey|gray|khaki|ধূসর|বেইজ|ক্রিম/],
+    ["white", /white|সাদা|off-white|ivory/],
+    ["black", /black|কালো/],
+    ["red", /\bred\b|লাল/],
+  ];
+  // The colour named FIRST is the background ("white background with pink flowers" → white).
+  let best: { f: string; at: number } | null = null;
+  for (const [f, re] of fams) {
+    const m = re.exec(t);
+    if (m && (!best || m.index < best.at)) best = { f, at: m.index };
+  }
+  return best?.f ?? null;
+}
+
 /** Products with a name, in the order the prompt numbers them (#1, #2…). */
 export function namedProducts(s: ChatbotSettings): ChatbotProduct[] {
   return s.products.filter((p) => p.name.trim());
@@ -641,7 +667,8 @@ export function buildSystemPrompt(s: ChatbotSettings): { rules: string; knowledg
     `তুমি "${s.botName}"-এর Facebook Messenger সহকারী। গ্রাহকের সাথে ভদ্র, উষ্ণ, সংক্ষিপ্ত বাংলায় কথা বলো।`,
     "Rules:",
     "- Always reply in Bangla (Bangla script), even when the customer writes in English or Banglish (Bangla in English letters). Product names, prices and numbers may stay as written in PRODUCTS.",
-    "- Keep it short: 1–4 short lines. Plain text only — no markdown, no ** or #. Emoji at most one.",
+    "- Keep it SHORT: 1–2 short lines (3 at most). Answer only what was asked. Don't repeat what the chat already told them (price, free delivery, cash on delivery, delivery time) unless they ask again — customers get annoyed by long, repeated replies. Plain text only — no markdown, no ** or #. Emoji at most one.",
+    "- VOICE: a customer message starting \"🎤 ভয়েস মেসেজ:\" is their voice message written down for you. Answer it exactly like a typed message (the [[…]] signals work the same). If the words look garbled, answer the part that is clear.",
     "- Use ONLY facts from STORE INFO, PRODUCTS and EXAMPLE REPLIES below. Never invent a price, discount, offer, stock level, delivery date, size or policy.",
     s.handoffUnknown !== false
       ? "- IF YOU DON'T KNOW: when the answer is not in STORE INFO, PRODUCTS, EXAMPLE REPLIES or covered by a [[…]] signal above, do NOT guess and do NOT write anything to the customer — reply with exactly [[HUMAN]] (after the [[G:…]] tag). A team member will answer them."
@@ -689,7 +716,7 @@ export function buildSystemPrompt(s: ChatbotSettings): { rules: string; knowledg
       "- PHOTO THAT MATCHES NONE OF OUR PRODUCTS (e.g. a colour or design we don't have): reply with exactly [[NOMATCH:n]] and nothing else, where n is the # of the most similar product in PRODUCTS that is marked [has photo]. If nothing is similar at all, reply [[NOMATCH]]. The shop's saved message and the similar product's photo are sent automatically." + (useMatchReply(s) ? "" : " If the photo DOES match one of our products, answer normally (name + price)."),
     ] : []),
     ...((useMatchReply(s) || useNoMatchReply(s)) ? [
-      "- CHECK EVERY CUSTOMER PHOTO FIRST: before anything else write [[SEEN: colour and print/pattern of the customer's item | closest #n: that product's colour and print | same: yes/no]]. Look at the PRODUCT PHOTOS carefully. \"same: yes\" ONLY if both the colour AND the print/pattern clearly match that product photo. The same shape in another colour or another print is NOT the same — that is \"no\". If you are not sure, it is \"no\". If the photo is not a product at all (address, payment screenshot…), write [[SEEN: not a product]] and help normally. This check is removed before sending.",
+      "- CHECK EVERY CUSTOMER PHOTO FIRST: before anything else write [[SEEN: background colour | flower/print: size and colours | closest #n | same: yes/no]]. How to look: customers usually send a screenshot of one of OUR ads, reels or website — ignore the phone screen, text, banners, logos, people, angle and lighting, and look only at the pillow fabric. Compare it with the PRODUCT PHOTOS and each product's \"দেখতে\" (look) line in PRODUCTS. Decide by TWO things: (1) the background colour, (2) the print — big flowers vs small flowers vs dots/stripes, and their colours. \"same: yes\" when both match one product. Two products can both be pink: then the flower SIZE decides (read their \"দেখতে\" lines). A design that is not one of ours (e.g. white with red flowers, beige, grey stripes, a plain colour) is \"no\". If it shows several of our colours together, use the biggest one. A photo or screenshot that SHOWS a pillow set (our ad, reel, post or website page) is ALWAYS a product photo — check it as above. Only a screenshot of an order confirmation, a chat, a payment, an address or a page with no pillow at all is [[SEEN: not a product]] — then help normally (never [[MATCH]]/[[NOMATCH]]). This check is removed before sending.",
     ] : []),
     "- SHOW ALL PHOTOS: when they ask to see pictures / real photos / the colours / designs / prints we have (e.g. \"pic den\", \"real picture den\", \"কয়েকটা ছবি দেন\", \"kalar gulo dekhan\", \"ki ki color ache\", \"ar ki ki print ache\", \"r kono colour nai?\"), write 1–2 short lines (for colours: name our colours from STORE INFO and say these are all we have) and end with [[PHOTOS]] — the photos of all our colours are sent after your text. Don't send the price message again for this." + (usePriceReply(s) ? " If the price was not told yet in this chat, use [[PRICE]] instead (it already has the photos)." : ""),
     "- A COLOUR WE DON'T HAVE (e.g. red, black, green, another print): say kindly we only have the colours in STORE INFO and end with [[PHOTOS]]. Blue / নীল means our Sky (আকাশি) colour; pink / গোলাপি can be Coral Pink or Sweet Pink — ask which if not clear.",
@@ -763,14 +790,21 @@ function smallPhotoUrl(url: string): string | null {
 }
 
 function productPhotoBlocks(products: ChatbotProduct[]): Record<string, unknown>[] {
-  const withPhoto = products.filter((p) => p.name.trim() && p.image && smallPhotoUrl(p.image)).slice(0, 20);
-  if (!withPhoto.length) return [];
+  const named = products.filter((p) => p.name.trim());
+  if (!named.some((p) => p.image && smallPhotoUrl(p.image))) return [];
   const blocks: Record<string, unknown>[] = [
-    { type: "text", text: "PRODUCT PHOTOS (our products, for recognising photos customers send — not sent by the customer):" },
+    { type: "text", text: "PRODUCT PHOTOS (our products, for recognising photos customers send — not sent by the customer). A product can have several photos (its own photo, then our ads / website showing the same colour):" },
   ];
-  withPhoto.forEach((p, i) => {
-    blocks.push({ type: "text", text: `${i + 1}. ${p.name.trim()} — ${p.price.trim()}` });
-    blocks.push({ type: "image", source: { type: "url", url: smallPhotoUrl(p.image!)! } });
+  let count = 0;
+  named.forEach((p, i) => {
+    const urls = [p.image, ...(p.photos ?? [])].filter((u): u is string => !!u && !!smallPhotoUrl(u)).slice(0, 4);
+    if (!urls.length || count >= 20) return;
+    blocks.push({ type: "text", text: `#${i + 1} ${p.name.trim()} — ${p.price.trim()}${urls.length > 1 ? ` (${urls.length} photos)` : ""}` });
+    for (const u of urls) {
+      if (count >= 20) break;
+      blocks.push({ type: "image", source: { type: "url", url: smallPhotoUrl(u)! } });
+      count++;
+    }
   });
   blocks.push({ type: "text", text: "END OF PRODUCT PHOTOS. The customer's conversation starts below.", cache_control: { type: "ephemeral" } });
   return blocks;
@@ -868,16 +902,34 @@ export async function aiReply(history: ChatTurn[], settingsIn?: ChatbotSettings,
   };
   if (isHaiku5) {
     body.thinking = { type: "disabled" };   // thinking tokens are billed output — none needed
-    body.output_config = { effort: "low" };
+    body.output_config = { effort: hasPhoto ? "medium" : "low" }; // look at photos more carefully
   }
 
-  async function call(b: Record<string, unknown>) {
-    return fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01" },
-      body: JSON.stringify(b),
-      signal: AbortSignal.timeout(25_000),
-    });
+  // Claude sometimes answers "overloaded" (529), rate-limited (429) or a 5xx, or is slow. That
+  // used to leave the customer with no reply at all — now it tries again (up to 3 times, within
+  // ~40 s so the webhook still finishes).
+  const started = Date.now();
+  async function call(b: Record<string, unknown>): Promise<Response> {
+    let last: Response | null = null;
+    let lastErr: unknown = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (attempt && Date.now() - started > 32_000) break;
+      try {
+        const r = await fetch("https://api.anthropic.com/v1/messages", {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01" },
+          body: JSON.stringify(b),
+          signal: AbortSignal.timeout(20_000),
+        });
+        if (![429, 500, 502, 503, 504, 529].includes(r.status)) return r;
+        last = r;
+      } catch (e) {
+        lastErr = e;
+      }
+      await new Promise((res) => setTimeout(res, 1200 * (attempt + 1)));
+    }
+    if (last) return last;
+    throw lastErr ?? new Error("AI request failed");
   }
 
   try {
@@ -941,6 +993,18 @@ export async function aiReply(history: ChatTurn[], settingsIn?: ChatbotSettings,
     } else if (sameYes && useMatchReply(s) && !/\[\[\s*(NO\s*_?)?MATCH/i.test(finalReply)) {
       finalReply = closest ? `[[MATCH:${closest}]]` : "[[MATCH]]";
     }
+    // Not a pillow at all (order confirmation, chat, payment screenshot) but it still answered
+    // "we don't have that colour" → let a person look instead.
+    if (/^\s*not a product/i.test(seen) && /^\s*\[\[\s*NO\s*_?MATCH[^\]]*\]\]\s*$/i.test(finalReply)) finalReply = "[[HUMAN]]";
+    // Second safety net: the background colour it saw must be the product's colour family —
+    // a white / cream / beige pillow is never our pink one (the model sometimes says "same: yes"
+    // for any floral print).
+    finalReply = finalReply.replace(/\[\[\s*MATCH\s*:\s*(\d+)\s*\]\]/i, (whole: string, n: string) => {
+      const prod = namedProducts(s)[Number(n) - 1];
+      const seenFam = colourFamily(seen.split("|")[0] || "");
+      const prodFam = prod ? colourFamily(prod.name) : null;
+      return seenFam && prodFam && seenFam !== prodFam ? `[[NOMATCH:${n}]]` : whole;
+    });
     const usage = {
       input: Number(j.usage?.input_tokens || 0),
       cacheWrite: Number(j.usage?.cache_creation_input_tokens || 0),

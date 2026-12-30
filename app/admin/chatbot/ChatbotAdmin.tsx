@@ -11,7 +11,7 @@ import { splitPhotos } from "@/lib/chat-media";
 import WhatsAppSignup from "./WhatsAppSignup";
 import { getSupabaseBrowserClient } from "@/lib/supabase/ssr-browser";
 
-type Product = { name: string; price: string; details: string; image?: string; url?: string };
+type Product = { name: string; price: string; details: string; image?: string; photos?: string[]; url?: string };
 type Example = { question: string; answer: string };
 type PriceReply = { enabled: boolean; photoMode: "products" | "picture"; text: string; image: string };
 type OrderReply = { enabled: boolean; text: string };
@@ -33,7 +33,7 @@ type Training = {
 type Connection = {
   pageAccessToken: string; appSecret: string; anthropicKey: string; verifyToken: string;
   appId: string; fbConfigId: string; waEsConfigId: string; fbAppFromEnv: boolean; page: FbPageInfo | null;
-  model: string; autoReply: boolean; pauseAiOnManual: boolean; orderWhenPaused: boolean; photoMatch: boolean; productCards: boolean; handoffUnknown: boolean; maxReplyTokens: number; usdToBdt: number;
+  model: string; autoReply: boolean; pauseAiOnManual: boolean; aiResumeHours: number; voiceReply: boolean; orderWhenPaused: boolean; photoMatch: boolean; productCards: boolean; handoffUnknown: boolean; maxReplyTokens: number; usdToBdt: number;
   wa: { enabled: boolean; phoneNumberId: string; businessId: string; token: string; display: string; sync: { at: string; contacts?: string; history?: string; errors?: string[] } | null };
 };
 type FbPageInfo = { id: string; name: string; by: string; at: string };
@@ -485,6 +485,7 @@ function Train({ training, setTraining }: { training: Training; setTraining: (t:
                 <textarea value={p.details} onChange={(e) => updP(i, { details: e.target.value })} rows={2} className="dc-input" placeholder="বিস্তারিত: সাইজ, কালার, বয়স, ম্যাটেরিয়াল…" />
               </div>
               <input value={p.image || ""} onChange={(e) => updP(i, { image: e.target.value.trim() })} className="dc-input mt-2 text-xs" placeholder="Photo link (https://…) — lets the bot recognise this product in customer photos" />
+              <ExtraPhotos photos={p.photos ?? []} onChange={(photos) => updP(i, { photos })} />
             </div>
           ))}
           {t.products.length === 0 && <p className="text-sm dc-muted">No products yet — press "Import from my store" to start from your shop's list.</p>}
@@ -856,6 +857,40 @@ async function makeCollage(urls: string[]): Promise<Blob> {
   return new Promise((ok, bad) => c.toBlob((b) => (b ? ok(b) : bad(new Error("Could not make the picture."))), "image/jpeg", 0.86));
 }
 
+/** More photos of one product (our ads / reels / website showing this colour) — customers mostly
+ *  send screenshots of those, so the bot recognises them much better. Up to 3. */
+function ExtraPhotos({ photos, onChange }: { photos: string[]; onChange: (p: string[]) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-2">
+      <span className="text-[11px] dc-muted">চেনার জন্য আরও ছবি (এই কালারের বিজ্ঞাপন / স্ক্রিনশট):</span>
+      {photos.map((u) => (
+        <span key={u} className="relative">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={u} alt="" className="h-11 w-11 rounded-lg object-cover" style={{ border: "1px solid var(--a-border)" }} />
+          <button type="button" onClick={() => onChange(photos.filter((x) => x !== u))} className="absolute -right-1.5 -top-1.5 grid h-4 w-4 place-items-center rounded-full bg-white text-[10px] shadow" style={{ color: "#dc2626", border: "1px solid #f0c9c9" }} aria-label="Remove">×</button>
+        </span>
+      ))}
+      {photos.length < 3 && (
+        <label className="dc-btn cursor-pointer text-xs py-1">
+          {busy ? "…" : "+ ছবি"}
+          <input type="file" accept="image/*" className="hidden" disabled={busy} onChange={async (e) => {
+            const f = e.target.files?.[0];
+            e.target.value = "";
+            if (!f) return;
+            setBusy(true); setErr(null);
+            try { onChange([...photos, await uploadPicture(f, (f.name.split(".").pop() || "jpg").toLowerCase())]); }
+            catch (x: any) { setErr(x?.message || "Upload failed"); }
+            setBusy(false);
+          }} />
+        </label>
+      )}
+      {err && <span className="text-[11px]" style={{ color: "#dc2626" }}>{err}</span>}
+    </div>
+  );
+}
+
 async function uploadPicture(file: Blob, ext = "jpg"): Promise<string> {
   const supabase = getSupabaseBrowserClient();
   const path = `chatbot/price-${Date.now()}-${Math.floor(Math.random() * 1e6)}.${ext}`;
@@ -1225,7 +1260,7 @@ function Connect({ conn, setConn, fb }: { conn: Connection; setConn: (c: Connect
       pageAccessToken: token, appSecret: secret, anthropicKey: aiKey,
       verifyToken: conn.verifyToken, appId: conn.appId, fbConfigId: conn.fbConfigId,
       model: conn.model, autoReply: conn.autoReply,
-      pauseAiOnManual: conn.pauseAiOnManual, orderWhenPaused: conn.orderWhenPaused, photoMatch: conn.photoMatch, productCards: conn.productCards, handoffUnknown: conn.handoffUnknown, maxReplyTokens: conn.maxReplyTokens, usdToBdt: conn.usdToBdt,
+      pauseAiOnManual: conn.pauseAiOnManual, aiResumeHours: conn.aiResumeHours, voiceReply: conn.voiceReply, orderWhenPaused: conn.orderWhenPaused, photoMatch: conn.photoMatch, productCards: conn.productCards, handoffUnknown: conn.handoffUnknown, maxReplyTokens: conn.maxReplyTokens, usdToBdt: conn.usdToBdt,
     });
     setBusy(null);
     if (!r.ok) { setMsg(r.error || "Save failed."); return false; }
@@ -1287,6 +1322,15 @@ function Connect({ conn, setConn, fb }: { conn: Connection; setConn: (c: Connect
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={conn.pauseAiOnManual} onChange={(e) => set({ pauseAiOnManual: e.target.checked })} />
             When I reply by hand, pause the AI in that chat
+          </label>
+          <label className="flex flex-wrap items-center gap-2 text-sm">
+            Turn the AI back on in a paused chat when nobody from the shop has replied for
+            <input type="number" min={0} max={72} value={conn.aiResumeHours ?? 3} onChange={(e) => set({ aiResumeHours: Math.max(0, Math.round(Number(e.target.value) || 0)) })} className="dc-input w-20 py-1" />
+            hours (0 = never)
+          </label>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={conn.voiceReply !== false} onChange={(e) => set({ voiceReply: e.target.checked })} />
+            Listen to voice messages and answer them (uses the Gemini key in Admin → Settings)
           </label>
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={conn.orderWhenPaused} onChange={(e) => set({ orderWhenPaused: e.target.checked })} />

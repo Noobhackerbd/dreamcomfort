@@ -49,6 +49,13 @@ export function dueStep(
   return due;
 }
 
+/** The customer already said they'll decide later, won't buy, or ordered elsewhere — a
+ *  reminder would only annoy them. Pure — unit-tested. */
+export function saidNoOrLater(text: string | null | undefined): boolean {
+  const t = String(text || "").toLowerCase();
+  return /পরে|কিছু ?দিন|ভেবে|জানাব|জানাচ্ছি|কথা বলে|স্বামী|হাজব্যান্ড|নিব ?না|নিবো ?না|নেব ?না|নিবে ?না|লাগবে ?না|দরকার নেই|অর্ডার (দিয়েছি|দিছি|করেছি|করছি)|ওয়েবসাইটে|por(e)? |kichu ?din|vebe|bhebe|janabo|janacchi|janachi|kotha bole|husband|nibo ?na|nebo ?na|nibe ?na|lagbe ?na|dorkar nai|order (dichi|disi|korechi|korsi)|already|website/.test(t);
+}
+
 export interface FollowUpLogEntry { at: string; convId: string; name: string | null; step: number; channel: "messenger" | "whatsapp"; ok: boolean; error?: string }
 
 /** The last 60 reminders, kept in settings ("chatbot_followup_log") for Admin → Reminder. */
@@ -91,10 +98,12 @@ export async function runFollowUps(nowMs = Date.now()) {
   const log: FollowUpLogEntry[] = [];
   for (const c of (data ?? []) as FollowUpConv[]) {
     // Newest message in the chat, and whether an order came out of it.
-    const [{ data: last }, { data: orderNote }] = await Promise.all([
+    const [{ data: last }, { data: orderNote }, { data: lastIn }] = await Promise.all([
       db.from("chat_messages").select("direction, sender").eq("conversation_id", c.id).order("created_at", { ascending: false }).limit(1).maybeSingle(),
       db.from("chat_messages").select("id").eq("conversation_id", c.id).eq("sender", "admin").like("text", "🧾%").limit(1).maybeSingle(),
+      db.from("chat_messages").select("text").eq("conversation_id", c.id).eq("direction", "in").order("created_at", { ascending: false }).limit(1).maybeSingle(),
     ]);
+    if (saidNoOrLater((lastIn as any)?.text)) continue;
     const i = dueStep(c, steps, nowMs, last as any, !!orderNote);
     if (i === null) continue;
 
