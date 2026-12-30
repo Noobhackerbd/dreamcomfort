@@ -43,7 +43,7 @@ export function UploadBox() {
       >
         <Icon name="copy" className="h-6 w-6 mx-auto mb-2" style={{ color: "var(--a-primary, #2563eb)" }} />
         <p className="font-semibold text-sm">{busy ? "চেক হচ্ছে…" : "কুরিয়ারের invoice CSV এখানে ছেড়ে দিন, বা চাপ দিয়ে বাছুন"}</p>
-        <p className="text-xs dc-muted mt-1">Pathao (paid invoice) আর CarryBee invoice — একসাথে কয়েকটা দেওয়া যায়। একই ফাইল আবার দিলে দুইবার গোনা হবে না।</p>
+        <p className="text-xs dc-muted mt-1">Pathao paid invoice CSV — একসাথে কয়েকটা দেওয়া যায়। একই ফাইল আবার দিলে দুইবার গোনা হবে না।</p>
         <input ref={input} type="file" accept=".csv,text/csv" multiple hidden onChange={(e) => { if (e.target.files?.length) send(e.target.files); e.target.value = ""; }} />
       </div>
       {results.length > 0 && (

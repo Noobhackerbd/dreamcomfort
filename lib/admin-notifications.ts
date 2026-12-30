@@ -24,7 +24,8 @@ export async function getNotifications(): Promise<Notif> {
       supabase.from("support_tickets").select("id", { count: "exact", head: true }).eq("status", "open"),
       // Returned parcels not scanned in yet (0 until supabase-migration-returns.sql runs).
       supabase.from("orders").select("id", { count: "exact", head: true }).eq("status", "returned")
-        .not("returned_at", "is", null).is("return_received_at", null).is("deleted_at", null),
+        .not("returned_at", "is", null).is("return_received_at", null).is("deleted_at", null)
+        .or("courier.is.null,courier.not.ilike.*carry*"), // CarryBee parcels aren't tracked in Returns
       // Handed to the courier 2h+ ago (last 3 days) but the courier still shows "pickup requested".
       supabase.from("orders").select("id", { count: "exact", head: true })
         .gte("handed_at", new Date(Date.now() - 3 * 86400000).toISOString())

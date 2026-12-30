@@ -58,8 +58,10 @@ export const bdDayMs = (d: string) => Date.parse(`${d}T00:00:00+06:00`);
 export const todayStartMs = () => bdDayStart();
 
 /** The oldest uploaded invoice line (for "সব সময়"). */
-export async function firstInvoiceDate(): Promise<number | null> {
-  const { data } = await getServerSupabase().from("courier_invoice_lines").select("line_date").not("line_date", "is", null).order("line_date", { ascending: true }).limit(1);
+export async function firstInvoiceDate(courier?: CourierKey): Promise<number | null> {
+  let q = getServerSupabase().from("courier_invoice_lines").select("line_date").not("line_date", "is", null);
+  if (courier) q = q.eq("courier", courier);
+  const { data } = await q.order("line_date", { ascending: true }).limit(1);
   const d = (data as any)?.[0]?.line_date;
   return d ? Date.parse(d) : null;
 }
@@ -239,7 +241,11 @@ export async function auditData(range: { from: number; to: number }, only: Couri
   };
 
   // Uploaded files (all time).
-  const fres = await pageAll<any>((a, b) => db.from("courier_invoice_lines").select("invoice_file, courier, payout, uploaded_at, line_date").order("uploaded_at", { ascending: false }).range(a, b), 60000);
+  const fres = await pageAll<any>((a, b) => {
+    let q = db.from("courier_invoice_lines").select("invoice_file, courier, payout, uploaded_at, line_date");
+    if (only !== "all") q = q.eq("courier", only);
+    return q.order("uploaded_at", { ascending: false }).range(a, b);
+  }, 60000);
   const files = new Map<string, { file: string; courier: Set<string>; lines: number; payout: number; uploaded: string; first: string | null; last: string | null }>();
   for (const r of fres.rows) {
     const k = r.invoice_file || "—";

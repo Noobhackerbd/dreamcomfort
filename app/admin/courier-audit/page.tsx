@@ -40,28 +40,28 @@ export default async function CourierAuditPage({ searchParams }: { searchParams:
   if (me.role !== "owner") redirect("/admin/today");
   const custom = isDay(searchParams.from) || isDay(searchParams.to);
   const d = custom ? "custom" : RANGES.some((r) => r.k === searchParams.d) ? searchParams.d! : "30";
-  const c = (["pathao", "carrybee"].includes(searchParams.c || "") ? searchParams.c : "all") as CourierKey | "all";
+  // Pathao only (the owner asked to leave CarryBee out of this page).
+  const c: CourierKey = "pathao";
   const tab = TABS.some((t) => t.k === searchParams.tab) ? searchParams.tab! : "daily";
   const today = todayStartMs();
   let from: number, to: number;
   if (custom) {
-    from = isDay(searchParams.from) ? bdDayMs(searchParams.from!) : (await firstInvoiceDate()) ?? today - 29 * DAYMS;
+    from = isDay(searchParams.from) ? bdDayMs(searchParams.from!) : (await firstInvoiceDate(c)) ?? today - 29 * DAYMS;
     to = isDay(searchParams.to) ? bdDayMs(searchParams.to!) + DAYMS : today + DAYMS;
   } else if (d === "all") {
-    const first = await firstInvoiceDate();
+    const first = await firstInvoiceDate(c);
     from = first ? bdDayMs(new Date(first + 6 * 3600000).toISOString().slice(0, 10)) : today - 89 * DAYMS;
     to = today + DAYMS;
   } else {
     from = today - (Number(d) - 1) * DAYMS;
     to = today + DAYMS;
   }
-  const href = (p: { d?: string; c?: string; tab?: string }) => {
+  const href = (p: { d?: string; tab?: string }) => {
     const sp = new URLSearchParams();
-    const nc = p.c ?? c, nt = p.tab ?? tab;
+    const nt = p.tab ?? tab;
     if (p.d) { if (p.d !== "30") sp.set("d", p.d); }
     else if (custom) { if (searchParams.from) sp.set("from", searchParams.from); if (searchParams.to) sp.set("to", searchParams.to); }
     else if (d !== "30") sp.set("d", d);
-    if (nc !== "all") sp.set("c", nc);
     if (nt !== "daily") sp.set("tab", nt);
     const q = sp.toString();
     return `/admin/courier-audit${q ? `?${q}` : ""}`;
@@ -89,17 +89,13 @@ export default async function CourierAuditPage({ searchParams }: { searchParams:
               <Link key={r.k} href={href({ d: r.k })} className={"rounded-full border px-3.5 py-1.5 text-[13px] font-semibold " + (d === r.k ? "dc-pill-active" : "dc-pill")}>{r.l}</Link>
             ))}
             <form action="/admin/courier-audit" className="inline-flex items-center gap-1.5 text-[13px]">
-              {c !== "all" && <input type="hidden" name="c" value={c} />}
               {tab !== "daily" && <input type="hidden" name="tab" value={tab} />}
               <input type="date" name="from" defaultValue={fromDay} className="dc-input h-8 px-2 text-[13px]" aria-label="শুরুর তারিখ" />
               <span className="dc-muted">–</span>
               <input type="date" name="to" defaultValue={toDay} className="dc-input h-8 px-2 text-[13px]" aria-label="শেষ তারিখ" />
               <button type="submit" className={"rounded-full border px-3 py-1.5 text-[13px] font-semibold " + (custom ? "dc-pill-active" : "dc-pill")}>দেখুন</button>
             </form>
-            <span className="h-5 w-px" style={{ background: "var(--a-border)" }} />
-            {[["all", "সব কুরিয়ার"], ["pathao", "Pathao"], ["carrybee", "CarryBee"]].map(([k, l]) => (
-              <Link key={k} href={href({ c: k })} className={"rounded-full border px-3.5 py-1.5 text-[13px] font-semibold " + (c === k ? "dc-pill-active" : "dc-pill")}>{l}</Link>
-            ))}
+            <span className="ml-1 rounded-full px-3 py-1.5 text-[12px] font-semibold" style={{ background: "var(--a-surface-2)" }}>শুধু Pathao</span>
           </div>
 
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-3">
@@ -111,7 +107,7 @@ export default async function CourierAuditPage({ searchParams }: { searchParams:
           <p className="text-[12px] dc-muted mb-4">
             রিটার্ন চার্জ {tk(data.kpi.returnFees)} · ফেরত আসেনি (৭ দিনের বেশি) {bn(data.kpi.returnsWaiting)}টা
             {data.kpi.notChecked ? ` · invoice শুরুর আগের ${bn(data.kpi.notChecked)}টা ডেলিভারি মেলানো হয়নি` : ""}
-            {" · "}Invoice আছে: Pathao {data.starts.pathao ? `${dateOf(data.starts.pathao)} থেকে` : "নেই"}, CarryBee {data.starts.carrybee ? `${dateOf(data.starts.carrybee)} থেকে` : "নেই"}
+            {" · "}Pathao invoice আছে {data.starts.pathao ? `${dateOf(data.starts.pathao)} থেকে` : "— এখনো নেই"}
           </p>
 
           <div className="flex gap-1.5 mb-4 overflow-x-auto dc-scroll-x">
@@ -154,7 +150,7 @@ export default async function CourierAuditPage({ searchParams }: { searchParams:
 
           {tab === "unpaid" && (
             <section className="dc-card overflow-hidden">
-              <p className="px-4 pt-3 pb-2 text-[12.5px] dc-muted">আমাদের সিস্টেমে ডেলিভারড, কিন্তু আপলোড করা কোনো invoice-এ এখনো টাকা আসেনি। Pathao সাধারণত ১–৩ দিনে দেয়, CarryBee সপ্তাহে; এর বেশি হলে লাল।</p>
+              <p className="px-4 pt-3 pb-2 text-[12.5px] dc-muted">আমাদের সিস্টেমে ডেলিভারড, কিন্তু আপলোড করা কোনো Pathao invoice-এ এখনো টাকা আসেনি। Pathao সাধারণত ১–৩ দিনে দেয়; ৪ দিনের বেশি হলে লাল।</p>
               {data.unpaid.length === 0 ? <p className="px-4 pb-4 text-sm" style={{ color: "#067647" }}>সব ডেলিভারির টাকা এসেছে ✓</p> : (
                 <ul>
                   {data.unpaid.map((u) => {

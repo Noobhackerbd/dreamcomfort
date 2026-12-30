@@ -46,6 +46,9 @@ function toRow(o: any): ReturnRow {
   };
 }
 
+/** CarryBee parcels are left out of Returns (the owner's choice) — orders with no courier stay. */
+const NOT_CARRYBEE = "courier.is.null,courier.not.ilike.*carry*";
+
 export async function getReturns() {
   await requireAdmin();
   const supabase = getServerSupabase();
@@ -53,11 +56,11 @@ export async function getReturns() {
 
   const [waiting, received, lateDelivered] = await Promise.all([
     supabase.from("orders").select(COLS).eq("status", "returned").not("returned_at", "is", null)
-      .is("return_received_at", null).is("deleted_at", null).order("returned_at", { ascending: true }).limit(300),
+      .is("return_received_at", null).is("deleted_at", null).or(NOT_CARRYBEE).order("returned_at", { ascending: true }).limit(300),
     supabase.from("orders").select(COLS).not("return_received_at", "is", null).gte("return_received_at", since)
-      .is("deleted_at", null).order("return_received_at", { ascending: false }).limit(300),
+      .is("deleted_at", null).or(NOT_CARRYBEE).order("return_received_at", { ascending: false }).limit(300),
     supabase.from("orders").select(COLS).eq("courier_flag", "late_delivered").gte("courier_flag_at", since)
-      .is("deleted_at", null).order("courier_flag_at", { ascending: false }).limit(100),
+      .is("deleted_at", null).or(NOT_CARRYBEE).order("courier_flag_at", { ascending: false }).limit(100),
   ]);
 
   const err = waiting.error || received.error || lateDelivered.error;
