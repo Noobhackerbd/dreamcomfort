@@ -56,6 +56,7 @@ async function accessToken(sa: ServiceAccount): Promise<string | null> {
 export type AppPush = {
   title: string; body: string; url: string; tag: string;
   kind?: "order" | "alert"; orderId?: string; phone?: string;
+  extra?: Record<string, string>;
   audience?: "owner" | "all";
 };
 
@@ -74,6 +75,7 @@ export async function sendAppPush(p: AppPush): Promise<number> {
     const dataPayload: Record<string, string> = {
       title: p.title, body: p.body, url: p.url, tag: p.tag, kind: p.kind ?? "alert",
       ...(p.orderId ? { orderId: p.orderId } : {}), ...(p.phone ? { phone: p.phone } : {}),
+      ...Object.fromEntries(Object.entries(p.extra ?? {}).filter(([, v]) => v != null && v !== "").map(([k, v]) => [k, String(v).slice(0, 200)])),
     };
     let sent = 0;
     await Promise.all((data as any[]).map(async (t) => {

@@ -42,6 +42,9 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.dreamcomfort.admin.push.Push
+import com.dreamcomfort.admin.call.CallerOverlay
+import android.os.PowerManager
+import android.provider.Settings
 import org.json.JSONObject
 
 /**
@@ -70,6 +73,7 @@ class MainActivity : ComponentActivity() {
         if (ok) r.grant(arrayOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE)) else r.deny()
     }
     private val askNotify = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    private val askPhone = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -166,7 +170,18 @@ class MainActivity : ComponentActivity() {
         if (!path.startsWith("/admin")) return
         val token = webSession()?.optString("access_token").orEmpty()
         if (token.split(".").size == 3) Push.register(this, token)
+        // v1.3: once, show Calls & alerts so the call popup can be switched on.
+        if (!Prefs.introShown(this) && !path.startsWith("/admin/app-settings")) {
+            Prefs.markIntro(this)
+            if (!phoneAllowed() || !CallerOverlay.canShow(this)) web.loadUrl("$base/admin/app-settings")
+        }
     }
+
+    private fun phoneAllowed() = listOf(Manifest.permission.READ_PHONE_STATE, Manifest.permission.READ_CALL_LOG)
+        .all { ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED }
+
+    private fun batteryFree() = Build.VERSION.SDK_INT < 23 ||
+        getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(packageName) == true
 
     // ---------------------------------------------------------------- page clients
 
@@ -182,7 +197,7 @@ class MainActivity : ComponentActivity() {
                 try {
                     val i = if (scheme == "intent") Intent.parseUri(u.toString(), Intent.URI_INTENT_SCHEME) else Intent(Intent.ACTION_VIEW, u)
                     startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                } catch (_: Exception) { toast("খোলার মতো অ্যাপ নেই") }
+                } catch (_: Exception) { toast("No app can open this") }
                 return true
             }
             return false // the admin, Facebook connect, courier sites… stay inside the app
@@ -249,13 +264,49 @@ class MainActivity : ComponentActivity() {
                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                 .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
             getSystemService(DownloadManager::class.java).enqueue(req)
-            toast("ডাউনলোড হচ্ছে: $name")
-        } catch (e: Exception) { toast("ডাউনলোড হয়নি") }
+            toast("Downloading: $name")
+        } catch (e: Exception) { toast("Download failed") }
     }
 
     inner class Bridge {
         @JavascriptInterface fun isApp(): Boolean = true
         @JavascriptInterface fun version(): String = BuildConfig.VERSION_NAME
+
+        // ---- Calls & alerts (/admin/app-settings) and the new-order sound
+        @JavascriptInterface fun callerStatus(): String {
+            if (pageHost != host) return "{}"
+            val c = this@MainActivity
+            return JSONObject()
+                .put("phone", phoneAllowed()).put("overlay", CallerOverlay.canShow(c)).put("battery", batteryFree()).put("notify", Push.permitted(c))
+                .put("prefs", JSONObject().put("caller", Prefs.caller(c)).put("after", Prefs.after(c)).put("outgoing", Prefs.outgoing(c))
+                    .put("silent", Prefs.silent(c)).put("sound", Prefs.sound(c)))
+                .toString()
+        }
+        @JavascriptInterface fun setPref(key: String, value: String) { if (pageHost == host) Prefs.set(this@MainActivity, key, value) }
+        @JavascriptInterface fun askPhone() {
+            if (pageHost != host) return
+            runOnUiThread { askPhone.launch(arrayOf(Manifest.permission.READ_PHONE_STATE, Manifest.permission.READ_CALL_LOG)) }
+        }
+        @JavascriptInterface fun askOverlay() {
+            if (pageHost != host || Build.VERSION.SDK_INT < 23) return
+            runOnUiThread { open(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) }
+        }
+        @SuppressLint("BatteryLife")
+        @JavascriptInterface fun askBattery() {
+            if (pageHost != host || Build.VERSION.SDK_INT < 23) return
+            runOnUiThread { open(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))) }
+        }
+        @JavascriptInterface fun askNotify() {
+            if (pageHost != host) return
+            runOnUiThread {
+                if (Build.VERSION.SDK_INT >= 33) askNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
+                else open(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+            }
+        }
+        @JavascriptInterface fun testPopup() { if (pageHost == host) CallerOverlay.show(this@MainActivity, "test", "ring") }
+        @JavascriptInterface fun previewSound(name: String) { if (pageHost == host) Sound.play(this@MainActivity, name) }
+        /** The admin page's new-order sound, while the app is open. */
+        @JavascriptInterface fun playOrderSound() { if (pageHost == host) Sound.play(this@MainActivity) }
 
         @JavascriptInterface fun print() {
             if (pageHost != host) return
@@ -282,8 +333,8 @@ class MainActivity : ComponentActivity() {
                     val f = java.io.File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), safe)
                     f.writeBytes(bytes)
                 }
-                runOnUiThread { toast("Downloads-এ সেভ হয়েছে: $safe") }
-            } catch (e: Exception) { runOnUiThread { toast("সেভ হয়নি") } }
+                runOnUiThread { toast("Saved to Downloads: $safe") }
+            } catch (e: Exception) { runOnUiThread { toast("Couldn't save") } }
         }
     }
 
@@ -296,15 +347,16 @@ class MainActivity : ComponentActivity() {
         visibility = View.GONE
         val pad = (24 * resources.displayMetrics.density).toInt()
         setPadding(pad, pad, pad, pad)
-        addView(TextView(context).apply { text = "ইন্টারনেট সংযোগ নেই"; textSize = 18f; setTextColor(0xFF101828.toInt()); gravity = android.view.Gravity.CENTER })
-        addView(TextView(context).apply { text = "সংযোগ ঠিক হলে আবার চেষ্টা করুন।"; textSize = 14f; setTextColor(0xFF667085.toInt()); gravity = android.view.Gravity.CENTER; setPadding(0, pad / 3, 0, pad) })
+        addView(TextView(context).apply { text = "No internet connection"; textSize = 18f; setTextColor(0xFF101828.toInt()); gravity = android.view.Gravity.CENTER })
+        addView(TextView(context).apply { text = "Check your connection and try again."; textSize = 14f; setTextColor(0xFF667085.toInt()); gravity = android.view.Gravity.CENTER; setPadding(0, pad / 3, 0, pad) })
         addView(Button(context).apply {
-            text = "আবার চেষ্টা করুন"
+            text = "Try again"
             setOnClickListener { this@apply.isEnabled = true; offline.visibility = View.GONE; web.reload() }
         })
     }
 
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
+    private fun open(i: Intent) = try { startActivity(i) } catch (_: Exception) { toast("Couldn't open the phone's settings") }
 
     companion object {
         // window.print() → Android print dialog (invoices, labels).

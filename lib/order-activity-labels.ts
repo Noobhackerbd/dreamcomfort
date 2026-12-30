@@ -12,7 +12,15 @@ const tk = (n: unknown) => `৳${Math.round(Number(n) || 0)}`;
 export function describeActivity(action: string, d: any = {}): string {
   switch (action) {
     case "status": return `${STATUS[d.from] ?? d.from ?? "—"} → ${STATUS[d.to] ?? d.to}${d.reason ? ` · কারণ: ${d.reason}` : ""}`;
-    case "call": return d.via === "number" ? "নম্বরে চাপ দিয়ে কল করেছে" : `কল করেছে (${d.count ?? ""} বার)`;
+    case "call": {
+      if (d.via === "number") return "নম্বরে চাপ দিয়ে কল করেছে";
+      if (d.via === "app") {
+        const out: Record<string, string> = { confirmed: "কনফার্ম করেছে", later: "পরে নিবে", callback: "আবার কল দিতে হবে", cancel: "নিবে না" };
+        const s = Number(d.seconds) || 0;
+        return `ফোনে কথা হয়েছে (${d.dir === "out" ? "আউটগোয়িং" : "ইনকামিং"}, ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}) · ${out[d.outcome] ?? d.outcome ?? ""}${d.note ? ` · ${d.note}` : ""}`;
+      }
+      return `কল করেছে (${d.count ?? ""} বার)`;
+    }
     case "call_reset": return "কলের সংখ্যা শূন্য করেছে";
     case "edit_info": {
       const addr = d.changed?.address_line as [string, string] | undefined;

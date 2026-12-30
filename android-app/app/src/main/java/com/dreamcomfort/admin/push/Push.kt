@@ -13,7 +13,19 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.dreamcomfort.admin.BuildConfig
 import com.dreamcomfort.admin.MainActivity
+import com.dreamcomfort.admin.Prefs
 import com.dreamcomfort.admin.R
+import com.dreamcomfort.admin.Sound
+import com.dreamcomfort.admin.call.CallerOverlay
+import com.dreamcomfort.admin.call.OrderActionReceiver
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.Rect
+import android.graphics.RectF
 import com.google.firebase.FirebaseApp
 import com.google.firebase.messaging.FirebaseMessaging
 import com.google.firebase.messaging.FirebaseMessagingService
@@ -29,9 +41,12 @@ import java.util.concurrent.Executors
  * admin's own login (read from the web page's login cookie).
  */
 object Push {
-    const val CH_ORDERS = "orders_v2"
+    const val CH_CASH = "orders_cash"       // new order, cha-ching
+    const val CH_CLASSIC = "orders_classic" // new order, the old DC sound
     const val CH_QUIET = "orders_quiet"
     const val CH_ALERTS = "alerts"
+    const val CH_REMIND = "reminders"
+    fun ordersChannel(ctx: Context) = if (Prefs.sound(ctx) == "classic") CH_CLASSIC else CH_CASH
     private val io = Executors.newSingleThreadExecutor()
 
     /** True while the admin is on screen (the page plays its own new-order sound then). */
@@ -93,9 +108,17 @@ object Push {
         if (!permitted(ctx)) return
         val kind = data["kind"] ?: "alert"
         val orderId = data["orderId"]
-        val title = data["title"] ?: "DC Admin"
-        val body = data["body"] ?: ""
+        var title = data["title"] ?: "DC Admin"
+        var body = data["body"] ?: ""
         val id = (data["tag"] ?: title).hashCode()
+        val isOrder = kind == "order"
+
+        // New orders: written here in English from the order's fields.
+        if (isOrder && !data["total"].isNullOrBlank()) {
+            title = "New order · ৳${data["total"]}"
+            body = listOf(data["customer"], data["item"], data["area"]).filter { !it.isNullOrBlank() }.joinToString(" · ")
+                .ifBlank { data["orderNumber"] ?: body }
+        }
 
         val open = Intent(ctx, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -103,9 +126,9 @@ object Push {
         }
         val pOpen = PendingIntent.getActivity(ctx, id, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val channel = when {
-            kind != "order" -> CH_ALERTS
-            foreground -> CH_QUIET // the open admin page plays the sound itself
-            else -> CH_ORDERS
+            !isOrder -> CH_ALERTS
+            foreground -> CH_QUIET // the open admin page plays the sound itself (through the app)
+            else -> ordersChannel(ctx)
         }
         val b = NotificationCompat.Builder(ctx, channel)
             .setSmallIcon(R.drawable.ic_stat_dc)
@@ -115,18 +138,62 @@ object Push {
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setAutoCancel(true)
             .setContentIntent(pOpen)
-            .setPriority(if (kind == "order") NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
-            .setCategory(if (kind == "order") NotificationCompat.CATEGORY_MESSAGE else NotificationCompat.CATEGORY_STATUS)
+            .setPriority(if (isOrder) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
+            .setCategory(if (isOrder) NotificationCompat.CATEGORY_MESSAGE else NotificationCompat.CATEGORY_STATUS)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setLargeIcon((if (isOrder) data["image"]?.let { picture(it) } else null) ?: logo(ctx))
+        if (isOrder) b.setSubText(data["orderNumber"])
 
         val phone = data["phone"]?.filter { it.isDigit() }
-        if (kind == "order" && !phone.isNullOrBlank()) {
+        if (isOrder && !phone.isNullOrBlank()) {
             val local = if (phone.startsWith("880")) "0" + phone.drop(3) else if (phone.startsWith("88") && phone.length > 11) phone.drop(2) else phone
             val dial = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$local")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            b.addAction(0, "কল করুন", PendingIntent.getActivity(ctx, id + 1, dial, PendingIntent.FLAG_IMMUTABLE))
+            b.addAction(0, "Call", PendingIntent.getActivity(ctx, id + 1, dial, PendingIntent.FLAG_IMMUTABLE))
+            if (CallerOverlay.canShow(ctx)) {
+                val c = Intent(ctx, OrderActionReceiver::class.java).putExtra("phone", local).putExtra("nid", id)
+                b.addAction(0, "Confirm", PendingIntent.getBroadcast(ctx, id + 2, c, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+            }
         }
-        b.addAction(0, if (orderId != null) "অর্ডার খুলুন" else "খুলুন", pOpen)
+        b.addAction(0, "Open", pOpen)
         try { NotificationManagerCompat.from(ctx).notify(id, b.build()) } catch (_: SecurityException) { }
+
+        // Phone on silent/vibrate: the channel stays quiet, so ring at alarm volume ourselves.
+        if (isOrder && !foreground && Prefs.silent(ctx) && Sound.muted(ctx)) Sound.play(ctx, alarm = true)
+    }
+
+    private var logoCache: Bitmap? = null
+    private fun logo(ctx: Context): Bitmap? = logoCache ?: try {
+        BitmapFactory.decodeResource(ctx.resources, R.mipmap.ic_launcher)?.let { round(it) }?.also { logoCache = it }
+    } catch (e: Exception) { null }
+
+    /** The product photo for a new order (small, rounded), or null. */
+    private fun picture(url: String): Bitmap? = try {
+        if (!url.startsWith("https://")) null else {
+            val c = URL(url).openConnection() as HttpURLConnection
+            c.connectTimeout = 4000; c.readTimeout = 5000
+            val bytes = c.inputStream.use { it.readBytes() }
+            c.disconnect()
+            val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
+            var s = 1
+            while (o.outWidth / (s * 2) >= 192 && o.outHeight / (s * 2) >= 192) s *= 2
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = s })?.let { round(it) }
+        }
+    } catch (e: Exception) { null }
+
+    /** Square-crop and round the corners (Android shows large icons as given on most phones). */
+    private fun round(src: Bitmap): Bitmap {
+        val side = minOf(src.width, src.height)
+        val size = minOf(side, 256)
+        val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val cv = Canvas(out)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        val r = RectF(0f, 0f, size.toFloat(), size.toFloat())
+        cv.drawRoundRect(r, size * 0.22f, size * 0.22f, p)
+        p.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_IN)
+        val sx = (src.width - side) / 2; val sy = (src.height - side) / 2
+        cv.drawBitmap(src, Rect(sx, sy, sx + side, sy + side), r, p)
+        return out
     }
 }
 

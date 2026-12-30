@@ -21,27 +21,31 @@ class App : Application() {
     private fun createChannels() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val nm = getSystemService(NotificationManager::class.java)
-        nm.deleteNotificationChannel("orders") // v1.0 channel (default sound)
-        // The same "new order" sound as the web admin.
-        val sound = Uri.parse("${ContentResolver.SCHEME_ANDROID_RESOURCE}://$packageName/${R.raw.new_order}")
+        nm.deleteNotificationChannel("orders")    // v1.0
+        nm.deleteNotificationChannel("orders_v2") // v1.1–1.2 (a channel's sound can't change, so new ones)
         val attrs = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_NOTIFICATION)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .build()
-        nm.createNotificationChannel(NotificationChannel(Push.CH_ORDERS, "নতুন অর্ডার", NotificationManager.IMPORTANCE_HIGH).apply {
-            description = "প্রতিটা নতুন অর্ডারে সাথে সাথে শব্দসহ নোটিফিকেশন"
-            setSound(sound, attrs)
+        fun orders(id: String, name: String, raw: Int) = NotificationChannel(id, name, NotificationManager.IMPORTANCE_HIGH).apply {
+            description = "Every new order, instantly, with sound"
+            setSound(Uri.parse("${ContentResolver.SCHEME_ANDROID_RESOURCE}://$packageName/$raw"), attrs)
             enableVibration(true)
-            vibrationPattern = longArrayOf(0, 300, 150, 300)
+            vibrationPattern = longArrayOf(0, 250, 120, 250)
             enableLights(true)
             lightColor = 0xFF2563EB.toInt()
-        })
-        nm.createNotificationChannel(NotificationChannel(Push.CH_QUIET, "নতুন অর্ডার (অ্যাপ খোলা থাকলে)", NotificationManager.IMPORTANCE_DEFAULT).apply {
-            description = "অ্যাপ খোলা থাকলে admin পেজ নিজেই শব্দ করে, তাই এখানে শব্দ নেই"
+        }
+        nm.createNotificationChannel(orders(Push.CH_CASH, "New orders (cha-ching)", R.raw.cha_ching))
+        nm.createNotificationChannel(orders(Push.CH_CLASSIC, "New orders (classic sound)", R.raw.new_order))
+        nm.createNotificationChannel(NotificationChannel(Push.CH_QUIET, "New orders (app open)", NotificationManager.IMPORTANCE_DEFAULT).apply {
+            description = "While the app is open it plays the sound itself"
             setSound(null, null)
         })
-        nm.createNotificationChannel(NotificationChannel(Push.CH_ALERTS, "কুরিয়ার ও অন্যান্য সতর্কতা", NotificationManager.IMPORTANCE_DEFAULT).apply {
-            description = "কুরিয়ার সমস্যা, WhatsApp বট বন্ধ, রিটার্ন ইত্যাদি"
+        nm.createNotificationChannel(NotificationChannel(Push.CH_ALERTS, "Courier & other alerts", NotificationManager.IMPORTANCE_DEFAULT).apply {
+            description = "Courier problems, returns, WhatsApp bot down"
+        })
+        nm.createNotificationChannel(NotificationChannel(Push.CH_REMIND, "Call-back reminders", NotificationManager.IMPORTANCE_HIGH).apply {
+            description = "Reminders set from the after-call card"
         })
     }
 

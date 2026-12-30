@@ -20,8 +20,8 @@ android {
         applicationId = "com.dreamcomfort.adminapp"
         minSdk = 24
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.2"
+        versionCode = 4
+        versionName = "1.3"
         buildConfigField("String", "BASE_URL", "\"https://www.dreamcomfortbd.com\"")
         // Firebase (push). Empty = the app works, just without push notifications.
         buildConfigField("String", "FB_APP_ID", "\"${fb.getProperty("appId", "")}\"")

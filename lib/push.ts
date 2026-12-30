@@ -39,9 +39,26 @@ export async function sendOrderPush(o: OrderPushInput): Promise<void> {
     tag: `order-${o.id}`,
     audience: "all" as const, // managers handle orders too
   };
+  // The first item and its photo, for the app's notification (best effort).
+  let item = "", image = "";
+  try {
+    const { data } = await getServerSupabase().from("order_items").select("product_name, quantity, product_id").eq("order_id", o.id).limit(3);
+    const rows = (data ?? []) as any[];
+    if (rows[0]) {
+      item = String(rows[0].product_name || "") + (rows.length > 1 ? ` +${rows.length - 1}` : "");
+      if (rows[0].product_id) {
+        const { data: pr } = await getServerSupabase().from("products").select("images").eq("id", rows[0].product_id).maybeSingle();
+        image = String((pr as any)?.images?.[0] || "");
+      }
+    }
+  } catch { /* no item details */ }
   await Promise.all([
     sendWebPush(msg),
-    sendAppPush({ ...msg, kind: "order", orderId: o.id, phone: o.phone || undefined }),
+    sendAppPush({
+      ...msg, kind: "order", orderId: o.id, phone: o.phone || undefined,
+      // The app writes its own English notification from these.
+      extra: { orderNumber: o.orderNumber, total: String(Math.round(Number(o.total) || 0)), customer: o.customerName || "", area: o.area || "", item, image },
+    }),
   ]);
 }
 

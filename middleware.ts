@@ -124,6 +124,17 @@ export async function middleware(req: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser();
 
+  // The phone app's call popup (/admin/caller) renders without the admin shell: the layout
+  // sees this header. Cookies refreshed above are carried over.
+  const bare = (r: NextResponse) => {
+    if (!path.startsWith("/admin/caller")) return r;
+    const h = new Headers(req.headers);
+    h.set("x-dc-bare", "1");
+    const out = NextResponse.next({ request: { headers: h } });
+    r.cookies.getAll().forEach((c) => out.cookies.set(c));
+    return out;
+  };
+
   const isLogin = path.startsWith("/admin/login");
   if (!isLogin) {
     if (!user?.email) {
@@ -134,7 +145,7 @@ export async function middleware(req: NextRequest) {
       .split(",")
       .map((s) => s.trim().toLowerCase())
       .filter(Boolean);
-    if (allow.includes(email)) return res; // owner
+    if (allow.includes(email)) return bare(res); // owner
 
     // Manager (Admin → Team)? Orders pages only; a switched-off account is turned away.
     const staff = await findStaffAtEdge(email);
@@ -144,14 +155,14 @@ export async function middleware(req: NextRequest) {
         return NextResponse.redirect(new URL("/admin/account?first=1", req.url));
       }
       if (!managerMayOpen(path)) return NextResponse.redirect(new URL(MANAGER_HOME, req.url));
-      return res;
+      return bare(res);
     }
     if (allow.length) {
       return NextResponse.redirect(new URL("/admin/login?denied=1", req.url));
     }
   }
 
-  return res;
+  return bare(res);
 }
 
 /** The `staff` row for an email (service key, REST — middleware runs on the edge). null when

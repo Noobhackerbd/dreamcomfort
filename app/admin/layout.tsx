@@ -8,6 +8,7 @@ import { GlobalSearch } from "@/components/admin/GlobalSearch";
 import { AdminTopBar } from "@/components/admin/AdminTopBar";
 import { STORE_NAME } from "@/lib/config";
 import { getAdminIdentity } from "@/lib/admin-auth";
+import { headers } from "next/headers";
 
 export const dynamic = "force-dynamic";
 
@@ -183,6 +184,9 @@ export default async function AdminLayout({
 }: {
   children: React.ReactNode;
 }) {
+  // The phone app's call popup: no sidebar, bars or live poll (middleware.ts sets this).
+  if (headers().get("x-dc-bare")) return <>{children}</>;
+
   const supabase = getSupabaseServerClient();
   const {
     data: { user },

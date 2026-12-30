@@ -75,6 +75,11 @@ function synthChaChing() {
   }
 }
 export function playOrderSound() {
+  // In the DC Admin phone app: the app plays the sound picked in Calls & alerts.
+  try {
+    const app = (window as any).DCApp;
+    if (app && typeof app.playOrderSound === "function") { app.playOrderSound(); return; }
+  } catch { /* browser */ }
   const a = getAudio();
   if (a) {
     try {
