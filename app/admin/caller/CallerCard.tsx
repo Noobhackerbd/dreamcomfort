@@ -31,6 +31,12 @@ const BADGE = {
   new: { label: "New customer", bg: "#eff6ff", fg: "#1e40af", ring: "#3b82f6" },
   repeat: { label: "Repeat", bg: "#f1f5f9", fg: "#334155", ring: "#94a3b8" },
 } as const;
+const RISK = {
+  safe: { label: "Safe", fg: "#067647", bg: "#ecfdf3", dot: "#12b76a" },
+  normal: { label: "Normal", fg: "#344054", bg: "#f2f4f7", dot: "#98a2b3" },
+  caution: { label: "Caution", fg: "#b54708", bg: "#fffaeb", dot: "#f79009" },
+  risky: { label: "High risk", fg: "#b42318", bg: "#fef3f2", dot: "#f04438" },
+} as const;
 const CANCEL_REASONS = ["Customer refused", "Duplicate order", "Wrong number", "Price too high", "Ordered elsewhere"];
 
 function when(iso: string) {
@@ -188,6 +194,16 @@ function OrderBox({ o }: { o: CallerOrder }) {
         {o.addressLevel === "bad" && <span style={pill("#fee2e2", "#991b1b")}>Address incomplete</span>}
         {o.calls > 0 && <span style={pill("#fee2e2", "#991b1b")}>Called {o.calls}× · no answer</span>}
       </div>
+      {o.risk && (() => {
+        const k = RISK[o.risk.tier];
+        return (
+          <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 10px", borderRadius: 12, background: k.bg }}>
+            <span style={{ width: 8, height: 8, borderRadius: 4, background: k.dot, flex: "none" }} />
+            <span style={{ fontSize: 12.5, fontWeight: 700, color: k.fg }}>{k.label} · {Math.round(o.risk.p * 100)}% return chance</span>
+            {o.risk.reasons[0] && <span style={{ fontSize: 12, color: k.fg, opacity: 0.85, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>· {o.risk.reasons[0]}</span>}
+          </div>
+        );
+      })()}
     </div>
   );
 }

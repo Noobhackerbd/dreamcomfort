@@ -3,7 +3,8 @@ import { Suspense } from "react";
 import { getServerSupabase } from "@/lib/supabase/server";
 import { notFound } from "next/navigation";
 import { taka } from "@/lib/format";
-import { getStoreSettings, getBdCourierSettings } from "@/lib/settings";
+import { getStoreSettings, getBdCourierSettings, getRiskSettings, getRiskModel } from "@/lib/settings";
+import { orderRisk } from "@/lib/order-risk";
 import { getRatioForDecision } from "@/lib/bdcourier";
 import { PurchasePixel } from "./PurchasePixel";
 import { hasOrderViewGrant, maskName, maskPhone } from "@/lib/order-access";
@@ -19,11 +20,22 @@ export const dynamic = "force-dynamic";
 async function resolveSuppress(order: any): Promise<boolean> {
   if (order?.track_suppressed) return true; // already decided at checkout — trust it
   try {
-    const bc = await getBdCourierSettings();
+    const [bc, rs] = await Promise.all([getBdCourierSettings(), getRiskSettings()]);
     const thr = Number(bc.suppressBelowRatio) || 0;
-    if (thr <= 0) return false; // feature off → zero overhead
+    if (thr <= 0 && !rs.suppressOn) return false; // both gates off → zero overhead
     const r = await getRatioForDecision(order.customer_phone);
-    if (r && r.total > 0 && r.ratio < thr) {
+    let risky = false;
+    if (rs.suppressOn) {
+      // Return-risk gate (Admin → রিটার্ন ঝুঁকি), same estimate as the server event.
+      const model = await getRiskModel();
+      const it = (order.order_items ?? [])[0];
+      risky = orderRisk({
+        courierRatio: r, addressText: [order.address_line, order.area, order.city].filter(Boolean).join(", "),
+        source: order.source ?? null, createdAt: order.created_at, productId: it?.product_id ?? null,
+        productName: it?.product_name ?? null, userAgent: order.client_user_agent ?? null,
+      }, model).p >= rs.suppressAbove;
+    }
+    if (risky || (thr > 0 && r && r.total > 0 && r.ratio < thr)) {
       try {
         const supabase = getServerSupabase();
         await supabase.from("orders").update({ track_suppressed: true }).eq("id", order.id);

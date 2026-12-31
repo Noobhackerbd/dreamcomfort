@@ -134,6 +134,11 @@ export interface OrderRow {
   items: { product_name: string; quantity: number; image?: string | null }[];
   courierRatio?: import("@/lib/bdcourier").CourierRatio | null;
   courierCheckedAt?: number | null;
+  is_manual?: boolean;
+  user_agent?: string | null;
+  first_product_id?: string | null;
+  risk?: import("@/lib/order-risk").OrderRisk;
+  riskSms?: { at: string; ok: boolean; amount: number };
   // Repeat-customer info (computed from order history — admin display only).
   customerSeq?: number;   // this order is the customer's Nth order (1 = new)
   customerTotal?: number; // customer's all-time order count
@@ -573,6 +578,13 @@ export function OrdersList({ orders, cbReady, bdcReady, isTrash, canPurge = true
     [orders, selected]
   );
 
+  // "ঝুঁকি বেশি আগে": the orders on this page with the highest return risk first (remembered).
+  const hasRisk = orders.some((o) => o.risk);
+  const [byRisk, setByRiskState] = useState(false);
+  useEffect(() => { try { setByRiskState(localStorage.getItem("dc:orders:byRisk") === "1"); } catch {} }, []);
+  const setByRisk = (v: boolean) => { setByRiskState(v); try { localStorage.setItem("dc:orders:byRisk", v ? "1" : "0"); } catch {} };
+  const shown = useMemo(() => (byRisk && hasRisk ? [...orders].sort((a, b) => (b.risk?.p ?? -1) - (a.risk?.p ?? -1)) : orders), [orders, byRisk, hasRisk]);
+
   if (orders.length === 0) {
     return <p className="text-center dc-muted py-12">{isTrash ? "Trash is empty." : "No orders."}</p>;
   }
@@ -598,8 +610,15 @@ export function OrdersList({ orders, cbReady, bdcReady, isTrash, canPurge = true
         )}
       </div>
 
+      {hasRisk && (
+        <div className="mb-2 flex items-center justify-end gap-2 text-[12px]">
+          <span className="dc-muted">সাজান:</span>
+          <button type="button" onClick={() => setByRisk(false)} className="rounded-full px-2.5 py-1 font-semibold" style={!byRisk ? { background: "var(--a-text)", color: "#fff" } : { border: "1px solid var(--a-border)" }}>নতুন আগে</button>
+          <button type="button" onClick={() => setByRisk(true)} className="rounded-full px-2.5 py-1 font-semibold" style={byRisk ? { background: "#b42318", color: "#fff" } : { border: "1px solid var(--a-border)" }}>ঝুঁকি বেশি আগে</button>
+        </div>
+      )}
       <div className="space-y-2">
-        {orders.map((o) => {
+        {shown.map((o) => {
           const on = selected.has(o.id);
           const lastCalled = !on && o.id === lastCalledId;
           const sMeta = STATUS_META[o.status] ?? { fg: "var(--a-faint)" };
@@ -668,6 +687,7 @@ export function OrdersList({ orders, cbReady, bdcReady, isTrash, canPurge = true
                   <p className="text-[11.5px] truncate" style={{ color: "var(--a-faint)" }}>
                     {[o.address_line, (o.items ?? []).map((it) => `${it.product_name} ×${it.quantity}`).join(", ")].filter(Boolean).join(" · ")}
                   </p>
+                  {!isTrash && o.risk && <RiskChip risk={o.risk} sms={o.riskSms} />}
                   {!isTrash && aiAddress && checkOf(o) && (checkOf(o)!.level !== "ok" || checkOf(o)!.autoApplied || ["pending", "confirmed"].includes(o.status)) && (
                     <div className="mt-0.5">
                       <AddressChip order={o} check={checkOf(o)} onEdit={() => setEditId(o.id)} onChecked={(c) => setChecks((prev) => ({ ...prev, [o.id]: c }))} />
@@ -822,3 +842,43 @@ function OrderThumb({ items }: { items: OrderRow["items"] }) {
     </div>
   );
 }
+
+/* ---------- return-risk estimate (lib/order-risk.ts) ---------- */
+const RISK_LOOK: Record<string, { label: string; fg: string; bg: string; dot: string }> = {
+  safe: { label: "নিরাপদ", fg: "#067647", bg: "#ecfdf3", dot: "#12b76a" },
+  normal: { label: "সাধারণ", fg: "#344054", bg: "#f2f4f7", dot: "#98a2b3" },
+  caution: { label: "সতর্ক", fg: "#b54708", bg: "#fffaeb", dot: "#f79009" },
+  risky: { label: "ঝুঁকি বেশি", fg: "#b42318", bg: "#fef3f2", dot: "#f04438" },
+};
+function RiskChip({ risk, sms }: { risk: import("@/lib/order-risk").OrderRisk; sms?: { at: string; ok: boolean; amount: number } }) {
+  const [open, setOpen] = useState(false);
+  const k = RISK_LOOK[risk.tier];
+  const pct = Math.round(risk.p * 100);
+  return (
+    <div className="mt-1">
+      <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open}
+        className="inline-flex max-w-full items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-semibold text-left"
+        style={{ background: k.bg, color: k.fg }}
+        title="এই অর্ডার ফেরত আসার আনুমানিক সম্ভাবনা — আমাদের আগের ৩,১৮২টা অর্ডারের হিসাব থেকে">
+        <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: k.dot }} />
+        <span className="shrink-0">{k.label} · রিটার্নের সম্ভাবনা {pct}%</span>
+        <span className="truncate font-medium opacity-90">· {risk.advice}</span>
+      </button>
+      {open && (
+        <div className="mt-1 rounded-lg border px-2.5 py-2 text-[11.5px] leading-relaxed" style={{ borderColor: "var(--a-border)", background: "var(--a-surface)" }}>
+          <p className="font-semibold" style={{ color: k.fg }}>{risk.advice}</p>
+          {risk.reasons.length > 0 && <p className="mt-0.5"><span className="dc-muted">ঝুঁকি বাড়াচ্ছে: </span>{risk.reasons.join(" · ")}</p>}
+          {risk.good.length > 0 && <p className="mt-0.5"><span className="dc-muted">ভালো দিক: </span>{risk.good.join(" · ")}</p>}
+          {risk.noCourierCheck && <p className="mt-0.5 dc-muted">কুরিয়ার রেট এখনো চেক হয়নি — চেক হলে হিসাব আরো ঠিক হবে।</p>}
+        </div>
+      )}
+      {sms && (
+        <p className="mt-1 inline-block rounded px-1.5 py-0.5 text-[11px] font-semibold" style={{ background: sms.ok ? "#f4ebff" : "#fef3f2", color: sms.ok ? "#6941c6" : "#b42318" }}
+          title="রিটার্নের ঝুঁকি বেশি বলে অগ্রিম চেয়ে SMS (Admin → রিটার্ন ঝুঁকি)">
+          {sms.ok ? `💳 ৳${sms.amount} অগ্রিম চেয়ে SMS গেছে — টাকা পেলে কনফার্ম করুন` : "অগ্রিমের SMS যায়নি (SMS সেটিং দেখুন)"}
+        </p>
+      )}
+    </div>
+  );
+}
+

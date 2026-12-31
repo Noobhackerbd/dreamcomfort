@@ -2,6 +2,9 @@
 import "server-only";
 import { getServerSupabase } from "@/lib/supabase/server";
 import { bdLocal, phoneVariantsOf } from "@/lib/phone";
+import { getCachedRatios } from "@/lib/bdcourier";
+import { orderRisk, type OrderRisk } from "@/lib/order-risk";
+import { getRiskModel } from "@/lib/settings";
 
 export type CallerOrder = {
   id: string;
@@ -20,6 +23,7 @@ export type CallerOrder = {
   booked: boolean;
   bookedDate: string | null;
   items: { productId: string | null; name: string; qty: number; price: number; image: string | null }[];
+  risk?: OrderRisk; // return-risk estimate, orders still to ship
 };
 
 export type CallerData = {
@@ -40,7 +44,7 @@ export async function callerData(rawPhone: string): Promise<CallerData | null> {
   if (!local) return null;
   const db = getServerSupabase();
 
-  const base = "id, order_number, status, created_at, customer_name, customer_phone, total, shipping_fee, discount, address_line, area, city, district, call_attempts, is_booked, booked_date, returned_at, address_check, order_items(product_id, product_name, quantity, unit_price)";
+  const base = "id, order_number, status, created_at, customer_name, customer_phone, total, shipping_fee, discount, address_line, area, city, district, call_attempts, is_booked, booked_date, returned_at, address_check, source, is_manual, client_user_agent, order_items(product_id, product_name, quantity, unit_price)";
   let res: any = await db.from("orders").select(base + ", courier_note").in("customer_phone", phoneVariantsOf(local)).is("deleted_at", null).order("created_at", { ascending: false }).limit(30);
   if (res.error) res = await db.from("orders").select(base).in("customer_phone", phoneVariantsOf(local)).is("deleted_at", null).order("created_at", { ascending: false }).limit(30);
   const rows: any[] = res.data ?? [];
@@ -90,6 +94,21 @@ export async function callerData(rawPhone: string): Promise<CallerData | null> {
       image: (i.product_id && pics[i.product_id]?.image) || null,
     })),
   }));
+  // Return risk for the orders still to ship (same estimate as the orders page).
+  const [ratioMap, model] = await Promise.all([getCachedRatios([local]).catch(() => new Map()), getRiskModel()]);
+  const ratio = ratioMap.get(local)?.data ?? null;
+  for (const [i, o] of orders.entries()) {
+    if (!["pending", "confirmed", "processing"].includes(o.status)) continue;
+    const r = recent[i];
+    const t = Date.parse(r.created_at);
+    const dup = rows.filter((x) => x.id !== r.id && x.status !== "cancelled" && Math.abs(Date.parse(x.created_at) - t) <= 3 * 864e5).length;
+    o.risk = orderRisk({
+      courierRatio: ratio, addressLevel: r.address_check?.level ?? null,
+      addressText: [r.address_line, r.area, r.city, r.district].filter(Boolean).join(", "),
+      dupCount: dup, callAttempts: Number(r.call_attempts) || 0, source: r.source ?? null, isManual: !!r.is_manual, createdAt: r.created_at,
+      productId: r.order_items?.[0]?.product_id ?? null, productName: r.order_items?.[0]?.product_name ?? null, userAgent: r.client_user_agent ?? null,
+    }, model);
+  }
   const open = orders.findIndex((o) => !DONE.has(o.status));
   const activeIndex = open >= 0 ? open : 0;
 

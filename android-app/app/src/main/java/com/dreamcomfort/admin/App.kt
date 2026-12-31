@@ -23,6 +23,7 @@ class App : Application() {
         val nm = getSystemService(NotificationManager::class.java)
         nm.deleteNotificationChannel("orders")    // v1.0
         nm.deleteNotificationChannel("orders_v2") // v1.1–1.2 (a channel's sound can't change, so new ones)
+        nm.deleteNotificationChannel("orders_cash") // v1.3 cha-ching
         val attrs = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_NOTIFICATION)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
@@ -35,7 +36,7 @@ class App : Application() {
             enableLights(true)
             lightColor = 0xFF2563EB.toInt()
         }
-        nm.createNotificationChannel(orders(Push.CH_CASH, "New orders (cha-ching)", R.raw.cha_ching))
+        nm.createNotificationChannel(orders(Push.CH_CASH, "New orders (sale sound)", R.raw.cha_ching))
         nm.createNotificationChannel(orders(Push.CH_CLASSIC, "New orders (classic sound)", R.raw.new_order))
         nm.createNotificationChannel(NotificationChannel(Push.CH_QUIET, "New orders (app open)", NotificationManager.IMPORTANCE_DEFAULT).apply {
             description = "While the app is open it plays the sound itself"

@@ -13,7 +13,8 @@ import { recentOrderFor } from "@/lib/order-duplicates";
 import { sendTikTokEvent, toTikTokProps } from "@/lib/tiktok/events";
 import { getTikTokSignals } from "@/lib/tiktok/signals";
 import { logEvent } from "@/lib/meta/log";
-import { resolveShippingFee, getShippingSettings, getSmsTemplates, getMetaSettings, getBdCourierSettings } from "@/lib/settings";
+import { resolveShippingFee, getShippingSettings, getSmsTemplates, getMetaSettings, getBdCourierSettings, getRiskSettings, getRiskModel } from "@/lib/settings";
+import { orderRisk } from "@/lib/order-risk";
 import { getLandingVariant } from "@/lib/landing";
 import { pickShippingFee, toAreaFees, type Area } from "@/lib/shipping-rules";
 import { sendSmsAsync } from "@/lib/sms";
@@ -441,6 +442,21 @@ export async function placeOrder(input: PlaceOrderInput): Promise<PlaceOrderResu
             if (!r || r.total <= 0) reason = "no-courier-history";
             else if (r.ratio < thrVal) { decided = true; reason = "below-threshold"; }
             else reason = "above-threshold";
+          }
+          // Return-risk gate (Admin → রিটার্ন ঝুঁকি): Meta/TikTok learn only from buyers who
+          // are likely to accept the parcel. The AI address check isn't in yet at this point.
+          if (!decided) {
+            const rs = await getRiskSettings();
+            if (rs.suppressOn) {
+              const [r2, model] = await Promise.all([getRatioForDecision(phone), getRiskModel()]);
+              const risk = orderRisk({
+                courierRatio: r2, addressText: [address, input.area, input.city].filter(Boolean).join(", "),
+                dupCount: duplicateOf ? 1 : 0, source, createdAt: snap.created_at,
+                productId: lineItems[0]?.product_id ?? null, productName: lineItems[0]?.product_name ?? null,
+                userAgent: signals.client_user_agent ?? null,
+              }, model);
+              if (risk.p >= rs.suppressAbove) { decided = true; reason = `return-risk-${Math.round(risk.p * 100)}%`; }
+            }
           }
           if (decided) { try { await supabase.from("orders").update({ track_suppressed: true }).eq("id", order.id); } catch {} }
         } catch (e: any) {

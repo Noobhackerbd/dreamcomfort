@@ -145,6 +145,7 @@ const NAV = [
   { href: "/admin/print-station", label: "Print Station", icon: "print", group: "Sales" },
   { href: "/admin/returns", label: "Returns", icon: "refresh", badgeKey: "returnsWaiting", group: "Sales" },
   { href: "/admin/courier-audit", label: "কুরিয়ার হিসাব", icon: "money", group: "Sales" },
+  { href: "/admin/risk", label: "রিটার্ন ঝুঁকি", icon: "target", group: "Sales" },
   { href: "/admin/abandoned", label: "Abandoned Carts", icon: "abandoned", badgeKey: "abandoned", group: "Sales" },
   { href: "/admin/products", label: "Products", icon: "products", group: "Catalog" },
   { href: "/admin/categories", label: "Categories", icon: "categories", group: "Catalog" },

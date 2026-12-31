@@ -6,6 +6,7 @@ import { unstable_cache } from "next/cache";
 import { getServerSupabase } from "@/lib/supabase/server";
 import { SHIPPING, STORE, DeliveryArea } from "@/lib/config";
 import { DEFAULT_SMS_TEMPLATES, SmsTemplates } from "@/lib/sms/templates";
+import { DEFAULT_MODEL, DEFAULT_RISK_SETTINGS, type RiskModel, type RiskSettings } from "@/lib/order-risk";
 
 export interface ShippingSettings {
   insideDhaka: number;
@@ -135,6 +136,21 @@ async function readSetting<T>(key: string, fallback: T): Promise<T> {
   const value = await readSettingValue(key);
   if (value) return { ...fallback, ...(value as object) } as T;
   return fallback;
+}
+
+/** The return-risk model (re-fitted monthly by the order-risk cron), or the first fit. */
+export async function getRiskModel(): Promise<RiskModel> {
+  const v = (await readSettingValue("order_risk_model")) as any;
+  const m = v?.model;
+  return m && typeof m.b === "number" && m.w ? { ...DEFAULT_MODEL, ...m } : DEFAULT_MODEL;
+}
+/** The model's accuracy check and when it was fitted (Admin → রিটার্ন ঝুঁকি). */
+export async function getRiskModelStats(): Promise<any | null> {
+  const v = (await readSettingValue("order_risk_model")) as any;
+  return v?.stats ?? null;
+}
+export function getRiskSettings(): Promise<RiskSettings> {
+  return readSetting<RiskSettings>("order_risk", DEFAULT_RISK_SETTINGS);
 }
 
 export function getShippingSettings(): Promise<ShippingSettings> {

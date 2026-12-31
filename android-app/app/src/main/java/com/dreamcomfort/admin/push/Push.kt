@@ -41,7 +41,7 @@ import java.util.concurrent.Executors
  * admin's own login (read from the web page's login cookie).
  */
 object Push {
-    const val CH_CASH = "orders_cash"       // new order, cha-ching
+    const val CH_CASH = "orders_sale"       // new order, the sale sound (v1.4)
     const val CH_CLASSIC = "orders_classic" // new order, the old DC sound
     const val CH_QUIET = "orders_quiet"
     const val CH_ALERTS = "alerts"

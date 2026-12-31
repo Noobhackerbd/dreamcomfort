@@ -5,6 +5,8 @@ import { getServerSupabase } from "@/lib/supabase/server";
 import { toLocalBdPhone } from "@/lib/carrybee";
 import { courierInfo } from "@/lib/couriers";
 import { bdcourierConfigured, getCachedRatios } from "@/lib/bdcourier";
+import { orderRisk } from "@/lib/order-risk";
+import { getRiskModel } from "@/lib/settings";
 import { MISSED_PICKUP_HOURS } from "@/lib/courier-status";
 import { aiConfigured } from "@/lib/ai";
 import { OrdersList, type OrderRow } from "./OrdersList";
@@ -77,14 +79,14 @@ export default async function AdminOrders({
   const hasCourierNote = !cnProbe.error;
 
   const SELECT_COLS =
-    "id, order_number, customer_name, customer_phone, address_line, area, city, district, courier, tracking_id, total, status, notes, created_at, is_booked, booked_date, client_ip, fbp" +
+    "id, order_number, customer_name, customer_phone, address_line, area, city, district, courier, tracking_id, total, status, notes, created_at, is_booked, booked_date, client_ip, fbp, is_manual, client_user_agent" +
     (hasCallAttempts ? ", call_attempts" : "") +
     (hasSource ? ", source" : "") +
     (hasCourierStatus ? ", courier_status, courier_pickup_at, courier_last_raw" : "") +
     (hasAddressCheck ? ", address_check" : "") +
     (hasCancelReason ? ", cancel_reason" : "") +
     (hasCourierNote ? ", courier_note" : "") +
-    ", order_items(product_name, quantity, products(images))";
+    ", order_items(product_id, product_name, quantity, products(images))";
 
   const CALL_LIMIT = 3;
   const TODAY_BD = new Date(Date.now() + 6 * 3600 * 1000).toISOString().slice(0, 10);
@@ -206,6 +208,9 @@ export default async function AdminOrders({
     is_booked: !!o.is_booked,
     booked_date: o.booked_date ?? null,
     source: o.source ?? null,
+    is_manual: !!o.is_manual,
+    user_agent: o.client_user_agent ?? null,
+    first_product_id: o.order_items?.[0]?.product_id ?? null,
     courier_status: o.courier_status ?? null,
     courier_pickup_at: o.courier_pickup_at ?? null,
     courier_last_raw: o.courier_last_raw ?? null,
@@ -280,6 +285,34 @@ export default async function AdminOrders({
           }
         }
       }
+    }
+  }
+
+  // Return-risk estimate for orders still to be shipped (lib/order-risk.ts; the model is
+  // re-fitted monthly) — and whether the advance-payment SMS already went out.
+  const toShip = rows.filter((r) => ["pending", "confirmed", "processing"].includes(r.status));
+  if (toShip.length) {
+    const [model, smsRes] = await Promise.all([
+      getRiskModel(),
+      supabase.from("order_activity").select("order_id, detail, created_at").in("order_id", toShip.map((r) => r.id)).eq("action", "sms").eq("detail->>kind", "risk"),
+    ]);
+    const sms = new Map(((smsRes.data ?? []) as any[]).map((a) => [a.order_id, a]));
+    for (const r of toShip) {
+      r.risk = orderRisk({
+        courierRatio: bdcReady ? r.courierRatio ?? null : null,
+        addressLevel: (r.address_check as any)?.level ?? null,
+        addressText: [r.address_line, r.area, r.city, r.district].filter(Boolean).join(", "),
+        dupCount: r.dupOrders?.length ?? 0,
+        callAttempts: r.call_attempts,
+        source: r.source,
+        isManual: r.is_manual,
+        createdAt: r.created_at,
+        productId: r.first_product_id ?? null,
+        productName: r.items?.[0]?.product_name ?? null,
+        userAgent: r.user_agent ?? null,
+      }, model);
+      const a = sms.get(r.id);
+      if (a) r.riskSms = { at: a.created_at, ok: a.detail?.status === "sent", amount: Number(a.detail?.amount) || 0 };
     }
   }
 
